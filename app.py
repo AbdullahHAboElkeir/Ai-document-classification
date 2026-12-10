@@ -1,4 +1,4 @@
-"""DocRouter - enterprise document routing dashboard (single-file Streamlit app)."""
+"""DocRouter - Enterprise AI Document Classification & Routing Dashboard."""
 from __future__ import annotations
 
 import base64
@@ -9,7 +9,7 @@ import importlib
 import inspect
 import io
 import os
-import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -25,177 +25,973 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 MODEL_PATH = ROOT / "models" / "general_doc_router_svc_c05.joblib"
+ASSETS_DIR = ROOT / "assets"
+BRAND_IMAGE_SOURCE = Path(
+    r"D:\Uni_Bedo\Courses\DEPI\AI-Document-Classification\Ai-document-classification\Gemini_Generated_Image_nc2ceknc2ceknc2c.jpeg"
+)
+BRAND_IMAGE_LOCAL = ASSETS_DIR / "Gemini_Generated_Image_nc2ceknc2ceknc2c.jpeg"
 USER = "local_user"
+APP_VERSION = "v1.2.0"
 MAX_MB = 25
 ALLOWED = {".pdf", ".docx", ".txt"}
-DEPARTMENTS = [
-    "Administration", "Business Development", "Compliance", "Customer Service",
-    "Engineering", "Executive Management", "Facilities", "Finance", "HR",
-    "IT Security", "Internal Audit", "Internal Communications", "Legal",
-    "Maintenance", "Management", "Marketing", "Operations", "Procurement",
-    "Project Management", "Public Relations", "Quality Assurance",
-    "Risk Management", "Sales", "Technical Department",
-]
-PAGES = ["Overview", "Upload Documents", "Document History", "Human Review",
-         "Departments", "Analytics", "Audit Log"]
 
-st.set_page_config(page_title="DocRouter", layout="wide", initial_sidebar_state="expanded")
+DEPARTMENTS = [
+    "Administration",
+    "Business Development",
+    "Compliance",
+    "Customer Service",
+    "Engineering",
+    "Executive Management",
+    "Facilities",
+    "Finance",
+    "HR",
+    "IT Security",
+    "Internal Audit",
+    "Internal Communications",
+    "Legal",
+    "Maintenance",
+    "Management",
+    "Marketing",
+    "Operations",
+    "Procurement",
+    "Project Management",
+    "Public Relations",
+    "Quality Assurance",
+    "Risk Management",
+    "Sales",
+    "Technical Department",
+]
+
+WORKSPACE_PAGES = [
+    "Overview",
+    "Upload Documents",
+    "Document History",
+    "Human Review",
+]
+MANAGEMENT_PAGES = [
+    "Departments",
+    "Analytics",
+    "Audit Log",
+]
+PAGE_ICONS = {
+    "Overview": "layout-dashboard",
+    "Upload Documents": "cloud-upload",
+    "Document History": "history",
+    "Human Review": "clipboard-check",
+    "Departments": "building-2",
+    "Analytics": "chart-no-axes-combined",
+    "Audit Log": "scroll-text",
+}
+
+st.set_page_config(
+    page_title="DocRouter — AI Document Classification & Routing",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
 # --------------------------------------------------------------------------- #
-# Design system
+# Design System (Enterprise Graphite & Cyan/Blue Dark SaaS)
 # --------------------------------------------------------------------------- #
 CSS = """
-:root{--navy:#0B1530;--navy2:#131F42;--blue:#2563EB;--ink:#0F172A;--muted:#64748B;--line:#E2E8F0;--bg:#F5F7FB;}
-html,body,[class*="st-"],.stApp{font-family:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;}
-.stApp{background:var(--bg);color:var(--ink);}
-#MainMenu,footer,[data-testid="stToolbar"],[data-testid="stDeployButton"],[data-testid="stDecoration"]{display:none!important;}
-header[data-testid="stHeader"]{background:transparent;}
-.block-container{padding:1.6rem 2.2rem 3rem;max-width:1280px;}
-[data-testid="stSidebar"]{background:var(--navy);border-right:1px solid #1B2A55;}
-[data-testid="stSidebar"] *{color:#C5CEE3;}
-.brand{display:flex;align-items:center;gap:10px;padding:6px 6px 18px;}
-.brand b{color:#fff!important;font-size:17px;letter-spacing:.2px;}
-.brand small{display:block;color:#7F8DB0!important;font-size:11.5px;margin-top:1px;}
-.logo{width:32px;height:32px;border-radius:9px;background:var(--blue);display:flex;align-items:center;justify-content:center;}
-[data-testid="stSidebar"] .stRadio [role="radiogroup"]{gap:3px;}
-[data-testid="stSidebar"] .stRadio label{padding:9px 12px;border-radius:8px;width:100%;cursor:pointer;transition:background .15s;}
-[data-testid="stSidebar"] .stRadio label>div:first-child{display:none;}
-[data-testid="stSidebar"] .stRadio label:hover{background:#16244A;}
-[data-testid="stSidebar"] .stRadio label:has(input:checked){background:var(--blue);}
-[data-testid="stSidebar"] .stRadio label:has(input:checked) *{color:#fff!important;font-weight:600;}
-.side-foot{margin-top:28px;padding:12px;border:1px solid #1F2E5C;border-radius:10px;background:var(--navy2);font-size:12px;line-height:1.6;}
-.side-foot b{color:#fff!important;}
-.ph{display:flex;align-items:center;gap:14px;margin-bottom:18px;}
-.ph .ic{width:42px;height:42px;border-radius:11px;background:#E8EFFE;color:var(--blue);display:flex;align-items:center;justify-content:center;}
-.ph h1{font-size:25px;font-weight:700;margin:0;color:var(--ink);letter-spacing:-.3px;line-height:1.2;}
-.ph p{margin:2px 0 0;color:var(--muted);font-size:13.5px;}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:6px 0 18px;}
-.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:0 1px 2px rgba(15,23,42,.04);}
-.kpi-top{display:flex;justify-content:space-between;align-items:center;}
-.kpi-label{font-size:12.5px;color:var(--muted);font-weight:500;}
-.kpi-ic{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;}
-.kpi-ic.blue{background:#E8EFFE;color:#2563EB;}.kpi-ic.amber{background:#FEF3C7;color:#B45309;}
-.kpi-ic.green{background:#DCFCE7;color:#15803D;}.kpi-ic.slate{background:#EEF2F7;color:#475569;}
-.kpi-val{font-size:30px;font-weight:700;letter-spacing:-.8px;margin-top:8px;color:var(--ink);}
-.kpi-sub{font-size:12px;color:var(--muted);margin-top:2px;}
-[data-testid="stVerticalBlockBorderWrapper"]{background:#fff;border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:0 1px 2px rgba(15,23,42,.04);}
-.ct{font-weight:650;font-size:15px;color:var(--ink);margin:2px 0 2px;}
-.cs{font-size:12.5px;color:var(--muted);margin-bottom:6px;}
-.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fff;}
-.tbl{width:100%;border-collapse:collapse;font-size:13.2px;}
-.tbl th{background:#F8FAFC;color:var(--muted);font-weight:600;text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;font-size:12.3px;}
-.tbl td{padding:11px 14px;border-bottom:1px solid #EEF2F7;color:#1E293B;vertical-align:middle;}
-.tbl tr:last-child td{border-bottom:none;}.tbl tbody tr:hover{background:#F8FAFF;}
-.pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11.8px;font-weight:600;white-space:nowrap;}
-.p-auto{background:#DBEAFE;color:#1D4ED8;}.p-pending{background:#FEF3C7;color:#B45309;}
-.p-approved{background:#DCFCE7;color:#15803D;}.p-rejected{background:#FEE2E2;color:#B91C1C;}
-.p-failed,.p-other{background:#E2E8F0;color:#475569;}
-.conf{display:flex;align-items:center;gap:8px;min-width:110px;}
-.conf .bar{flex:1;height:6px;border-radius:4px;background:#E2E8F0;overflow:hidden;}
-.conf .bar i{display:block;height:100%;background:var(--blue);border-radius:4px;}
-.conf span{font-size:12px;color:#334155;font-variant-numeric:tabular-nums;}
-.empty{text-align:center;padding:42px 20px;background:#fff;border:1px dashed #CBD5E1;border-radius:12px;}
-.empty .eic{width:52px;height:52px;border-radius:14px;background:#EEF4FF;color:var(--blue);display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px;}
-.empty h4{margin:0 0 4px;font-size:16px;color:var(--ink);}.empty p{margin:0;color:var(--muted);font-size:13.5px;}
-.res{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;display:flex;gap:14px;}
-.res .ri{width:36px;height:36px;border-radius:9px;background:#EEF4FF;color:var(--blue);display:flex;align-items:center;justify-content:center;flex:none;}
-.res .rb{flex:1;min-width:0;}.res .rt{display:flex;justify-content:space-between;gap:10px;align-items:center;}
-.res .rn{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.res .rm{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:8px;font-size:12.5px;color:var(--muted);}
-.res .rm b{color:var(--ink);font-weight:600;}.res .rr{margin-top:6px;font-size:12.5px;color:#475569;}
-.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;}
-.dcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(15,23,42,.04);}
-.dcard .dh{display:flex;justify-content:space-between;align-items:center;gap:8px;}
-.dcard .dn{font-weight:650;font-size:14.5px;}.dcard .dc{font-size:22px;font-weight:700;color:var(--blue);}
-.dcard .dl{font-size:11.5px;color:var(--muted);}
-.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px;}
-.chip{background:#F1F5F9;border:1px solid #E2E8F0;color:#475569;border-radius:6px;padding:2px 8px;font-size:11.5px;}
-.note{background:#EEF4FF;border:1px solid #D6E4FF;color:#1E3A8A;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:12px;}
-[data-testid="stFileUploaderDropzone"]{background:#fff;border:2px dashed #BFD0F5;border-radius:14px;padding:34px 20px;}
-[data-testid="stFileUploaderDropzone"]:hover{border-color:var(--blue);background:#F8FBFF;}
-.stButton>button,.stFormSubmitButton>button,.stDownloadButton>button{border-radius:9px;font-weight:600;border:1px solid #CBD5E1;background:#fff;color:#1E293B;}
-.stButton>button[kind="primary"],.stFormSubmitButton>button[kind="primaryFormSubmit"]{background:var(--blue);border-color:var(--blue);color:#fff;}
-.stButton>button[kind="primary"]:hover,.stFormSubmitButton>button[kind="primaryFormSubmit"]:hover{background:#1D4ED8;border-color:#1D4ED8;color:#fff;}
-.stTextInput input,.stTextArea textarea,div[data-baseweb="select"]>div{background:#fff!important;color:var(--ink)!important;border-radius:9px;}
-[data-testid="stWidgetLabel"] p{color:#334155!important;font-weight:500;font-size:13px;}
-@media (max-width:768px){.block-container{padding:1rem;}.ph h1{font-size:21px;}}
+:root {
+  --bg-app: #0F141B;
+  --bg-sidebar: #111821;
+  --bg-surface: #171F2A;
+  --bg-surface-2: #1E2836;
+  --bg-surface-hover: #263447;
+  --border: #2A374A;
+  --border-strong: #3A4B64;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --accent: #38BDF8;
+  --accent-blue: #3B82F6;
+  --accent-soft: rgba(56, 189, 248, 0.13);
+  --success: #10B981;
+  --success-soft: rgba(16, 185, 129, 0.14);
+  --warning: #F59E0B;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --danger: #EF4444;
+  --danger-soft: rgba(239, 68, 68, 0.14);
+}
+
+.stApp, [data-testid="stAppViewContainer"] {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bg-app) !important;
+  color: var(--text-primary) !important;
+}
+
+#MainMenu, footer, [data-testid="stDeployButton"], [data-testid="stDecoration"] {
+  display: none !important;
+}
+
+header[data-testid="stHeader"] {
+  background: rgba(15, 20, 27, 0.78) !important;
+  backdrop-filter: blur(8px);
+}
+
+/* Keep sidebar toggle / menu control visible and clean */
+[data-testid="stSidebarCollapseButton"],
+[data-testid="collapsedControl"],
+button[kind="header"] {
+  display: inline-flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  color: var(--text-primary) !important;
+  background: var(--bg-surface-2) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 8px !important;
+}
+
+.block-container {
+  padding: 1.3rem 2.1rem 3rem !important;
+  max-width: 1400px !important;
+}
+
+/* Responsive Dark Sidebar */
+[data-testid="stSidebar"] {
+  background-color: var(--bg-sidebar) !important;
+  border-right: 1px solid var(--border) !important;
+  width: 276px !important;
+}
+@media (max-width: 768px) {
+  [data-testid="stSidebar"] {
+    width: 82vw !important;
+  }
+  .block-container {
+    padding: 1rem 1rem 2.5rem !important;
+  }
+}
+[data-testid="stSidebar"] > div:first-child {
+  padding: 1.15rem 0.9rem 1.25rem !important;
+}
+
+.sb-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 8px 16px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+.sb-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #141E30;
+  border: 1px solid #2A3B5C;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #38BDF8;
+}
+.sb-brand-title {
+  color: #F8FAFC;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.sb-brand-sub {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.3;
+  margin-top: 2px;
+}
+
+.sb-section {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 10px 10px 6px;
+}
+
+/* Sidebar Navigation Row (Icon + Label side-by-side cleanly) */
+.sb-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  color: var(--text-secondary);
+}
+.sb-nav-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+[data-testid="stSidebar"] .stButton > button {
+  width: 100% !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: var(--text-secondary) !important;
+  padding: 0.52rem 0.75rem !important;
+  border-radius: 8px !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  margin-bottom: 3px !important;
+  transition: all 0.14s ease !important;
+}
+[data-testid="stSidebar"] .stButton > button:hover {
+  background: var(--bg-surface-2) !important;
+  color: #F8FAFC !important;
+  border-color: var(--border) !important;
+}
+[data-testid="stSidebar"] .stButton > button[kind="primary"] {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border: 1px solid rgba(56, 189, 248, 0.36) !important;
+  color: #F8FAFC !important;
+  font-weight: 600 !important;
+}
+[data-testid="stSidebar"] .stButton > button[kind="primary"] p {
+  color: #F8FAFC !important;
+}
+
+.sb-status-card {
+  margin-top: 18px;
+  padding: 12px 13px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.sb-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3.5px 0;
+  color: var(--text-secondary);
+}
+.sb-status-row b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.sb-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  margin-right: 6px;
+}
+.sb-dot.warn {
+  background: var(--warning);
+}
+.sb-footer {
+  margin-top: 10px;
+  padding: 6px 8px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Page Header & Brand Visual */
+.dr-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 16px 18px;
+  margin-bottom: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.dr-header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.dr-header-ic {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.dr-header h1 {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+.dr-header p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.dr-brand-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  max-width: 172px;
+  max-height: 68px;
+  flex-shrink: 0;
+}
+.dr-brand-img {
+  width: auto;
+  height: auto;
+  max-width: 152px;
+  max-height: 54px;
+  object-fit: contain;
+  border-radius: 6px;
+  display: block;
+}
+
+/* KPI Grids & Cards */
+.kpi-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.kpi-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+@media (max-width: 1100px) {
+  .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .kpi-grid-4, .kpi-grid-3 { grid-template-columns: 1fr; }
+}
+
+.kpi-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 16px 18px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.kpi-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-2);
+}
+.kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.kpi-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.kpi-badge-ic {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.tone-accent { background: var(--accent-soft); color: var(--accent); }
+.tone-success { background: var(--success-soft); color: var(--success); }
+.tone-warning { background: var(--warning-soft); color: var(--warning); }
+.tone-danger { background: var(--danger-soft); color: var(--danger); }
+.tone-neutral { background: rgba(148, 163, 184, 0.14); color: #E2E8F0; }
+
+.kpi-metric {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  margin-top: 10px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-foot {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+/* Containers & Cards */
+[data-testid="stVerticalBlockBorderWrapper"] {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+.card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 2px;
+}
+.card-sub {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+/* Tables */
+.dr-table-wrap {
+  overflow-x: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.dr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.dr-table th {
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.dr-table td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+.dr-table tr:last-child td {
+  border-bottom: none;
+}
+.dr-table tbody tr:hover td {
+  background: var(--bg-surface-hover);
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Status Badges */
+.dr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.pill-auto {
+  background: var(--success-soft);
+  color: #34D399;
+  border-color: rgba(16, 185, 129, 0.28);
+}
+.pill-approved {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7DD3FC;
+  border-color: rgba(56, 189, 248, 0.28);
+}
+.pill-pending {
+  background: var(--warning-soft);
+  color: #FBBF24;
+  border-color: rgba(245, 158, 11, 0.28);
+}
+.pill-rejected, .pill-failed {
+  background: var(--danger-soft);
+  color: #F87171;
+  border-color: rgba(239, 68, 68, 0.28);
+}
+.pill-other {
+  background: rgba(148, 163, 184, 0.14);
+  color: #CBD5E1;
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+/* Confidence Bar */
+.conf-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 112px;
+}
+.conf-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: #232B3D;
+  overflow: hidden;
+}
+.conf-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.conf-fill.high { background: var(--success); }
+.conf-fill.mid { background: var(--warning); }
+.conf-fill.low { background: var(--danger); }
+.conf-val {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Upload Dropzone & Result Cards */
+[data-testid="stFileUploaderDropzone"] {
+  background: var(--bg-surface) !important;
+  border: 1.5px dashed var(--border-strong) !important;
+  border-radius: 12px !important;
+  padding: 28px 20px !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease !important;
+}
+[data-testid="stFileUploaderDropzone"]:hover {
+  border-color: var(--accent) !important;
+  background: var(--bg-surface-2) !important;
+}
+[data-testid="stFileUploaderDropzone"] * {
+  color: var(--text-secondary) !important;
+}
+[data-testid="stFileUploaderDropzone"] button {
+  background: var(--bg-surface-2) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
+  border-radius: 8px !important;
+}
+
+.res-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 11px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.res-card.st-routed { border-left-color: var(--success); }
+.res-card.st-review { border-left-color: var(--warning); }
+.res-card.st-failed, .res-card.st-invalid { border-left-color: var(--danger); }
+.res-card.st-duplicate { border-left-color: var(--text-muted); }
+
+.res-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.res-body { flex: 1; min-width: 0; }
+.res-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.res-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.res-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.res-meta b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.res-note {
+  margin-top: 7px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* Department Cards */
+.dept-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 8px;
+  transition: border-color 0.15s ease;
+}
+.dept-card:hover {
+  border-color: var(--border-strong);
+}
+.dept-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dept-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.dept-ic {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.dept-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dept-count {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.dept-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+  min-height: 48px;
+  align-content: flex-start;
+}
+.dr-chip {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+/* Info Banner & Empty State */
+.dr-banner {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  color: var(--text-secondary);
+  border-radius: 10px;
+  padding: 11px 14px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+.dr-banner b {
+  color: var(--text-primary);
+}
+.dr-empty {
+  text-align: center;
+  padding: 44px 20px;
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+}
+.dr-empty-ic {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.dr-empty h4 {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+  color: var(--text-primary);
+}
+.dr-empty p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Form Controls & Buttons */
+.stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
+  background: var(--bg-surface-2) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  transition: all 0.14s ease !important;
+}
+.stButton > button:hover, .stFormSubmitButton > button:hover, .stDownloadButton > button:hover {
+  background: var(--bg-surface-hover) !important;
+  border-color: var(--accent) !important;
+}
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primaryFormSubmit"] {
+  background: #2563EB !important;
+  border-color: #3B82F6 !important;
+  color: #FFFFFF !important;
+}
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primaryFormSubmit"]:hover {
+  background: #1D4ED8 !important;
+  border-color: #60A5FA !important;
+}
+
+.stTextInput input, .stTextArea textarea, div[data-baseweb="select"] > div, .stDateInput input {
+  background: var(--bg-surface-2) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 8px !important;
+}
+[data-testid="stWidgetLabel"] p {
+  color: var(--text-secondary) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+}
+[data-baseweb="popover"] [role="listbox"], [data-baseweb="menu"] {
+  background: var(--bg-surface-2) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+[data-testid="stExpander"] {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 11px !important;
+}
+[data-testid="stExpander"] summary {
+  color: var(--text-primary) !important;
+  font-weight: 600 !important;
+}
+hr {
+  border-color: var(--border) !important;
+}
 """
 
-# Near-black / graphite theme overrides.
-dark_css = """
-:root{--navy:#090b10;--navy2:#11151d;--blue:#668cff;--ink:#edf1f7;--muted:#9aa5b5;--line:#293241;--bg:#0b0e14;}
-.stApp,[data-testid="stAppViewContainer"]{background:#0b0e14!important;color:#edf1f7!important;}
-.block-container{background:transparent!important;}
-.ph h1,.ct,.kpi-val,.dcard .dn,.res .rn,.empty h4{color:#edf1f7!important;}
-.ph p,.kpi-label,.kpi-sub,.cs,.res .rm,.res .rr,.dcard .dl,.empty p{color:#9aa5b5!important;}
-[data-testid="stVerticalBlockBorderWrapper"],.kpi,.tbl-wrap,.dcard,.empty,.res{background:#121720!important;border-color:#293241!important;box-shadow:none!important;}
-.tbl{background:#121720!important;}.tbl th{background:#1a2230!important;color:#aab5c5!important;border-color:#293241!important;}
-.tbl td{background:#121720!important;color:#dce3ed!important;border-color:#252e3b!important;}
-.tbl tbody tr:hover td{background:#1a2230!important;}
-.p-auto{background:#172b4b;color:#9bbcff}.p-pending{background:#45351b;color:#ffd18a}
-.p-approved{background:#15382d;color:#8de0bd}.p-rejected{background:#45232a;color:#ffabb5}
-.p-failed,.p-other{background:#293241;color:#c2cad5}
-.conf .bar{background:#293241}.conf span{color:#cbd5e1!important}
-.empty .eic,.res .ri,.ph .ic,.kpi-ic.blue,.kpi-ic.amber,.kpi-ic.green,.kpi-ic.slate{background:#202a3a!important;color:#9bbcff!important;}
-.chip{background:#1b2431!important;border-color:#303b4b!important;color:#c4cedb!important;}
-.note{background:#17243a!important;border-color:#2a4268!important;color:#c6d8ff!important;}
-[data-testid="stFileUploaderDropzone"]{background:#121720!important;border-color:#3a4b67!important;color:#e5eaf2!important;}
-[data-testid="stFileUploaderDropzone"] *{color:#dce3ed!important;}
-.stButton>button,.stFormSubmitButton>button,.stDownloadButton>button{background:#1a2230!important;color:#e7edf6!important;border-color:#354154!important;}
-.stButton>button[kind="primary"],.stFormSubmitButton>button[kind="primaryFormSubmit"]{background:#315bd6!important;border-color:#315bd6!important;color:white!important;}
-.stTextInput input,.stTextArea textarea,div[data-baseweb="select"]>div{background:#151c27!important;color:#edf1f7!important;border-color:#354154!important;}
-[data-testid="stWidgetLabel"] p,label, [data-testid="stMarkdownContainer"] p{color:#d2dae5;}
-[data-testid="stDataFrame"]{background:#121720!important;}
-[data-baseweb="popover"] [role="listbox"],[data-baseweb="menu"]{background:#151c27!important;color:#edf1f7!important;}
-[data-testid="stSidebar"]{background:#080b11!important;border-right:1px solid #202a38!important;}
-[data-testid="stSidebar"] *{color:#c4cedb;}
-[data-testid="stSidebar"] .stRadio label:has(input:checked){background:#315bd6!important;}
-hr{border-color:#293241!important;}
-"""
-
-ICONS = {
-    "grid": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-    "upload": '<path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/>',
-    "file": '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/>',
-    "check": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
-    "building": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-4h4v4"/>',
-    "chart": '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
-    "shield": '<path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
-    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-    "route": '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H15a3 3 0 010 6H9a3 3 0 000 6h6.5"/>',
-    "inbox": '<path d="M4 13l2-8h12l2 8"/><path d="M4 13v6h16v-6h-5l-1 2h-4l-1-2z"/>',
-    "alert": '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5v.01"/>',
+# --------------------------------------------------------------------------- #
+# Lucide SVG Icons
+# --------------------------------------------------------------------------- #
+LUCIDE_ICONS = {
+    "layout-dashboard": (
+        '<rect width="7" height="9" x="3" y="3" rx="1"/>'
+        '<rect width="7" height="5" x="14" y="3" rx="1"/>'
+        '<rect width="7" height="9" x="14" y="12" rx="1"/>'
+        '<rect width="7" height="5" x="3" y="16" rx="1"/>'
+    ),
+    "cloud-upload": (
+        '<path d="M12 13v8"/>'
+        '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>'
+        '<path d="m8 17 4-4 4 4"/>'
+    ),
+    "history": (
+        '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>'
+        '<path d="M3 3v5h5"/>'
+        '<path d="M12 7v5l4 2"/>'
+    ),
+    "clipboard-check": (
+        '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>'
+        '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>'
+        '<path d="m9 14 2 2 4-4"/>'
+    ),
+    "building-2": (
+        '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>'
+        '<path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>'
+        '<path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>'
+        '<path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>'
+    ),
+    "chart-no-axes-combined": (
+        '<path d="M12 16v5"/><path d="M16 14v7"/><path d="M20 10v11"/>'
+        '<path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"/>'
+        '<path d="M4 18v3"/><path d="M8 14v7"/>'
+    ),
+    "scroll-text": (
+        '<path d="M15 12h-5"/><path d="M15 8h-5"/>'
+        '<path d="M19 17V5a2 2 0 0 0-2-2H4"/>'
+        '<path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>'
+    ),
+    "file-text": (
+        '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>'
+        '<path d="M14 2v4a2 2 0 0 0 2 2h4"/>'
+        '<path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>'
+    ),
+    "check-circle-2": (
+        '<circle cx="12" cy="12" r="10"/>'
+        '<path d="m9 12 2 2 4-4"/>'
+    ),
+    "clock": (
+        '<circle cx="12" cy="12" r="10"/>'
+        '<polyline points="12 6 12 12 16 14"/>'
+    ),
+    "alert-triangle": (
+        '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>'
+        '<path d="M12 9v4"/><path d="M12 17h.01"/>'
+    ),
+    "gauge": (
+        '<path d="m12 14 4-4"/>'
+        '<path d="M3.34 19a10 10 0 1 1 17.32 0"/>'
+    ),
+    "sparkles": (
+        '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>'
+    ),
+    "user-check": (
+        '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>'
+        '<circle cx="9" cy="7" r="4"/>'
+        '<polyline points="16 11 18 13 22 9"/>'
+    ),
+    "inbox": (
+        '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>'
+        '<path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'
+    ),
+    "x-circle": (
+        '<circle cx="12" cy="12" r="10"/>'
+        '<path d="m15 9-6 6"/><path d="m9 9 6 6"/>'
+    ),
 }
 
 
 def icon(name: str, size: int = 18) -> str:
-    return (f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-            f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>')
+    body = LUCIDE_ICONS.get(name, LUCIDE_ICONS["file-text"])
+    return (
+        f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" '
+        f'stroke="currentColor" stroke-width="1.85" stroke-linecap="round" '
+        f'stroke-linejoin="round">{body}</svg>'
+    )
+
+
+def ensure_local_assets() -> None:
+    """Create local assets folders and mirror the brand image safely on Windows."""
+    try:
+        ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+        icons_dir = ASSETS_DIR / "icons"
+        icons_dir.mkdir(parents=True, exist_ok=True)
+        for name, body in LUCIDE_ICONS.items():
+            svg_path = icons_dir / f"{name}.svg"
+            if not svg_path.exists():
+                svg_content = (
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+                    'viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.85" '
+                    f'stroke-linecap="round" stroke-linejoin="round">{body}</svg>\n'
+                )
+                svg_path.write_text(svg_content, encoding="utf-8")
+
+        if BRAND_IMAGE_SOURCE.is_file() and not BRAND_IMAGE_LOCAL.exists():
+            shutil.copy2(BRAND_IMAGE_SOURCE, BRAND_IMAGE_LOCAL)
+    except OSError:
+        pass
+
+
+@st.cache_data(show_spinner=False)
+def get_brand_image_data_uri() -> str | None:
+    """Return a data URI for the local brand JPEG if available on disk."""
+    for candidate in (BRAND_IMAGE_LOCAL, BRAND_IMAGE_SOURCE):
+        try:
+            if candidate.is_file():
+                raw = candidate.read_bytes()
+                if raw:
+                    encoded = base64.b64encode(raw).decode("ascii")
+                    return f"data:image/jpeg;base64,{encoded}"
+        except OSError:
+            continue
+    return None
 
 
 esc = lambda v: html.escape("" if v is None else str(v))  # noqa: E731
 
 
-def md(h: str) -> None:
-    st.markdown(h, unsafe_allow_html=True)
+def md(snippet: str) -> None:
+    st.markdown(snippet, unsafe_allow_html=True)
 
 
-def header(title: str, sub: str, ic: str) -> None:
-    md(f'<div class="ph"><div class="ic">{icon(ic, 22)}</div><div><h1>{esc(title)}</h1><p>{esc(sub)}</p></div></div>')
+def render_header(title: str, subtitle: str, icon_name: str, show_brand_image: bool = False) -> None:
+    brand_uri = get_brand_image_data_uri() if show_brand_image else None
+    brand_html = ""
+    if brand_uri:
+        brand_html = (
+            f'<div class="dr-brand-media" title="DocRouter Visual Identity">'
+            f'<img src="{brand_uri}" alt="DocRouter emblem" class="dr-brand-img" />'
+            f'</div>'
+        )
+    md(
+        f'<div class="dr-header">'
+        f'<div class="dr-header-left">'
+        f'<div class="dr-header-ic">{icon(icon_name, 20)}</div>'
+        f'<div><h1>{esc(title)}</h1><p>{esc(subtitle)}</p></div>'
+        f'</div>'
+        f'{brand_html}'
+        f'</div>'
+    )
 
 
-def empty(title: str, text: str, ic: str = "inbox") -> None:
-    md(f'<div class="empty"><div class="eic">{icon(ic, 26)}</div><h4>{esc(title)}</h4><p>{esc(text)}</p></div>')
+def render_empty(title: str, description: str, icon_name: str = "inbox") -> None:
+    md(
+        f'<div class="dr-empty">'
+        f'<div class="dr-empty-ic">{icon(icon_name, 24)}</div>'
+        f'<h4>{esc(title)}</h4>'
+        f'<p>{esc(description)}</p>'
+        f'</div>'
+    )
 
 
-def kpi(label, value, sub, ic, tone="blue") -> str:
-    return (f'<div class="kpi"><div class="kpi-top"><span class="kpi-label">{esc(label)}</span>'
-            f'<span class="kpi-ic {tone}">{icon(ic, 16)}</span></div><div class="kpi-val">{esc(value)}</div>'
-            f'<div class="kpi-sub">{esc(sub)}</div></div>')
+def kpi_card(title: str, value, footer: str, icon_name: str, tone: str = "accent") -> str:
+    return (
+        f'<div class="kpi-card">'
+        f'<div class="kpi-head"><span class="kpi-title">{esc(title)}</span>'
+        f'<span class="kpi-badge-ic tone-{tone}">{icon(icon_name, 16)}</span></div>'
+        f'<div class="kpi-metric">{esc(value)}</div>'
+        f'<div class="kpi-foot">{esc(footer)}</div>'
+        f'</div>'
+    )
 
 
 # --------------------------------------------------------------------------- #
-# Defensive adapter layer (keeps existing modules untouched)
+# Defensive Adapter Layer (Preserves all existing backend modules intact)
 # --------------------------------------------------------------------------- #
 _GROUPS = {
     "bytes": ("file_bytes", "content", "data", "file_content", "raw_bytes", "file_data", "bytes_data", "contents", "blob"),
@@ -204,16 +1000,21 @@ _GROUPS = {
     "path": ("path", "file_path", "filepath", "source_path", "temp_path", "upload_path", "input_path", "document_path"),
     "text": ("text", "extracted_text", "raw_text", "document_text", "content_text", "full_text", "doc_text", "cleaned_text"),
     "theme": ("theme", "predicted_theme", "label", "predicted_label", "category", "final_theme"),
-    "department": ("department", "predicted_department", "suggested_department", "final_department", "target_department",
-                   "selected_department", "new_department", "assigned_department", "approved_department", "dept"),
+    "department": (
+        "department", "predicted_department", "suggested_department", "final_department",
+        "target_department", "selected_department", "new_department", "assigned_department",
+        "approved_department", "dept",
+    ),
     "confidence": ("confidence", "score", "predicted_confidence", "prediction_confidence"),
     "reason": ("reason", "routing_reason", "rejection_reason", "explanation"),
     "status": ("status", "routing_status", "route_status", "document_status", "decision", "routing_decision"),
     "prediction": ("prediction", "result", "prediction_result", "classification", "routing_result", "pred", "router_result"),
     "hash": ("hash", "file_hash", "sha256", "content_hash", "document_hash", "checksum", "sha256_hash"),
     "doc_id": ("doc_id", "document_id", "id", "docid"),
-    "reviewer": ("reviewer", "user", "approved_by", "reviewed_by", "performed_by", "actor", "username", "changed_by",
-                 "decided_by", "rejected_by"),
+    "reviewer": (
+        "reviewer", "user", "approved_by", "reviewed_by", "performed_by",
+        "actor", "username", "changed_by", "decided_by", "rejected_by",
+    ),
     "notes": ("notes", "note", "details", "comment", "comments", "message", "review_notes"),
     "limit": ("limit", "max_rows", "max_results"),
     "mime": ("mime_type", "content_type", "mimetype"),
@@ -234,8 +1035,7 @@ def call(fn, *args, **c):
     params = list(sig.parameters.values())
     positional_params = [
         p for p in params
-        if p.kind in (inspect.Parameter.POSITIONAL_ONLY,
-                      inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     ]
     bound_names = {p.name for p in positional_params[:len(args)]}
     kwargs = {}
@@ -259,8 +1059,7 @@ def call(fn, *args, **c):
 
         if not value_found and p.default is inspect.Parameter.empty:
             raise TypeError(
-                f"{getattr(fn, '__name__', 'function')}() missing required "
-                f"argument: '{p.name}'"
+                f"{getattr(fn, '__name__', 'function')}() missing required argument: '{p.name}'"
             )
 
     return fn(*args, **kwargs)
@@ -316,10 +1115,22 @@ def sclass(s) -> str:
     return "other"
 
 
-LABELS = {"auto": "Auto-routed", "pending": "Pending review", "approved": "Approved",
-          "rejected": "Rejected", "failed": "Failed", "other": "Other"}
-COLORS = {"Auto-routed": "#2563EB", "Pending review": "#D97706", "Approved": "#059669",
-          "Rejected": "#DC2626", "Failed": "#64748B", "Other": "#94A3B8"}
+LABELS = {
+    "auto": "Auto-Routed",
+    "pending": "Pending Review",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "failed": "Failed",
+    "other": "Other",
+}
+COLORS = {
+    "Auto-Routed": "#10B981",
+    "Pending Review": "#F59E0B",
+    "Approved": "#38BDF8",
+    "Rejected": "#EF4444",
+    "Failed": "#F87171",
+    "Other": "#64748B",
+}
 
 
 def canon_dept(v):
@@ -334,6 +1145,7 @@ def canon_dept(v):
 
 @st.cache_resource(show_spinner=False)
 def boot():
+    ensure_local_assets()
     mods, errors = {}, []
     for n in ("database", "document_manager", "text_extractor", "inference"):
         try:
@@ -348,8 +1160,10 @@ def boot():
             errors.append(f"init_database: {e}")
     dm = mods.get("document_manager")
     for src in (dm, db):
-        for n in ("init_storage", "init_storage_folders", "ensure_storage_folders", "setup_storage",
-                  "ensure_directories", "initialize_storage", "ensure_storage_dirs"):
+        for n in (
+            "init_storage", "init_storage_folders", "ensure_storage_folders",
+            "setup_storage", "ensure_directories", "initialize_storage", "ensure_storage_dirs",
+        ):
             fn = getattr(src, n, None) if src else None
             if callable(fn):
                 try:
@@ -387,7 +1201,11 @@ def find_threshold():
     except Exception:  # noqa: BLE001
         pass
     for src in sources:
-        names = vars(src) if inspect.ismodule(src) else {n: getattr(src, n, None) for n in dir(src) if not n.startswith("__")}
+        names = (
+            vars(src)
+            if inspect.ismodule(src)
+            else {n: getattr(src, n, None) for n in dir(src) if not n.startswith("__")}
+        )
         for n, v in names.items():
             if "THRESHOLD" in n.upper() and isinstance(v, (int, float)) and not isinstance(v, bool):
                 return float(v)
@@ -405,10 +1223,18 @@ def routing_map() -> dict:
     for src in sources:
         items = vars(src).items() if (inspect.ismodule(src) or hasattr(src, "__dict__")) else []
         for _, v in list(items):
-            if isinstance(v, dict) and len(v) >= 3 and all(isinstance(a, str) and isinstance(b, str) for a, b in v.items()):
-                hit = sum(1 for b in v.values() if b.lower() in known)
-                if hit / len(v) >= 0.6:
-                    return dict(v)
+            if isinstance(v, dict) and len(v) >= 3:
+                parsed = {}
+                for k, val in v.items():
+                    if isinstance(k, str):
+                        if isinstance(val, str):
+                            parsed[k] = val
+                        elif isinstance(val, (tuple, list)) and val and isinstance(val[0], str):
+                            parsed[k] = val[0]
+                if len(parsed) >= 3:
+                    hit = sum(1 for b in parsed.values() if b.lower() in known)
+                    if hit / len(parsed) >= 0.6:
+                        return parsed
     return {}
 
 
@@ -421,13 +1247,22 @@ def norm_doc(raw) -> dict:
     return {
         "id": pick(d, "id", "document_id", "doc_id"),
         "filename": pick(d, "original_filename", "filename", "file_name", "name") or "Untitled",
+        "extension": pick(d, "file_extension", "extension", "ext"),
+        "file_size": pick(d, "file_size", "size"),
         "theme": pick(d, "theme", "predicted_theme", "final_theme", "label"),
-        "department": final, "suggested": sugg or final,
+        "department": final,
+        "suggested": sugg or final,
         "dept_view": final if cls in ("auto", "approved") and final else (sugg or final),
         "confidence": to_conf(pick(d, "confidence", "predicted_confidence", "prediction_confidence", "score")),
-        "status_raw": status_raw, "cls": cls, "status": LABELS[cls],
-        "uploaded_at": pd.to_datetime(pick(d, "uploaded_at", "created_at", "upload_date", "upload_time", "timestamp"),
-                                      errors="coerce"),
+        "status_raw": status_raw,
+        "cls": cls,
+        "status": LABELS[cls],
+        "uploaded_at": pd.to_datetime(
+            pick(d, "uploaded_at", "created_at", "upload_date", "upload_time", "timestamp"),
+            errors="coerce",
+        ),
+        "reviewed_by": pick(d, "reviewed_by", "approved_by"),
+        "review_reason": pick(d, "review_reason"),
         "reason": pick(d, "routing_reason", "reason", "explanation"),
     }
 
@@ -460,11 +1295,14 @@ def get_audit(docs):
     for r in unwrap_list(call(fn, limit=1000)):
         d = to_dict(r)
         did = pick(d, "document_id", "doc_id")
+        old_v = pick(d, "old_value", "previous_value", "old_status", "prev_value", "before")
+        new_v = pick(d, "new_value", "new_status", "after")
         rows.append({
             "action": pick(d, "action", "event", "event_type", "action_type"),
             "document": pick(d, "filename", "document_name", "original_filename") or names.get(str(did)) or did,
-            "old": pick(d, "old_value", "previous_value", "old_status", "prev_value", "before"),
-            "new": pick(d, "new_value", "new_status", "after"),
+            "old": old_v,
+            "new": new_v,
+            "transition": f"{old_v or '—'} → {new_v or '—'}",
             "user": pick(d, "user", "performed_by", "actor", "username", "reviewer", "reviewed_by", "changed_by"),
             "ts": pd.to_datetime(pick(d, "timestamp", "created_at", "performed_at", "time", "date"), errors="coerce"),
             "notes": pick(d, "notes", "details", "note", "comment", "reason"),
@@ -507,14 +1345,13 @@ def fetch_file(doc_id):
 
 
 def clean_err(e: Exception) -> str:
-    return str(e).replace(str(ROOT), "...")[:300]
+    return str(e).replace(str(ROOT), "...")[:320]
 
 
 # --------------------------------------------------------------------------- #
-# Upload pipeline
+# Document Upload & Classification Pipeline
 # --------------------------------------------------------------------------- #
 def _fallback_extract_text(data: bytes, name: str, ext: str) -> str:
-    """Small, explicit fallback for text-based PDF, DOCX and TXT files."""
     if ext == ".txt":
         return data.decode("utf-8-sig", errors="replace").strip()
 
@@ -523,14 +1360,14 @@ def _fallback_extract_text(data: bytes, name: str, ext: str) -> str:
             from pypdf import PdfReader
         except ImportError as e:
             raise RuntimeError(
-                "PDF support is not installed. Run: python -m pip install pypdf"
+                "PDF support is not installed in this Python environment. Run: python -m pip install pypdf"
             ) from e
         reader = PdfReader(io.BytesIO(data))
         pages = [(page.extract_text() or "").strip() for page in reader.pages]
-        text = "\\n".join(part for part in pages if part)
+        text = "\n".join(part for part in pages if part)
         if not text.strip():
             raise RuntimeError(
-                "This PDF has no selectable text. It may be a scanned/image-only PDF; OCR is required."
+                "This PDF contains no selectable text (it may be a scanned/image-only PDF)."
             )
         return text
 
@@ -539,23 +1376,25 @@ def _fallback_extract_text(data: bytes, name: str, ext: str) -> str:
             from docx import Document
         except ImportError as e:
             raise RuntimeError(
-                "DOCX support is not installed. Run: python -m pip install python-docx"
+                "DOCX support is not installed in this Python environment. Run: python -m pip install python-docx"
             ) from e
         document = Document(io.BytesIO(data))
         parts = [p.text.strip() for p in document.paragraphs if p.text.strip()]
         for table_obj in document.tables:
             for row in table_obj.rows:
                 parts.append(" | ".join(cell.text.strip() for cell in row.cells))
-        return "\\n".join(parts).strip()
+        return "\n".join(parts).strip()
 
-    raise RuntimeError(f"No fallback text extractor is available for {ext or 'this file type'}.")
+    raise RuntimeError(f"No text extractor available for {ext or 'this file type'}.")
 
 
 def extract_text(data: bytes, name: str, ext: str) -> str:
     te = MODS.get("text_extractor")
     fn = None
-    for n in ("extract_text", "extract_text_from_file", "extract_document_text",
-              "extract_text_from_path", "extract_file_text", "extract", "read_document"):
+    for n in (
+        "extract_text", "extract_text_from_file", "extract_document_text",
+        "extract_text_from_path", "extract_file_text", "extract", "read_document",
+    ):
         if te is not None and callable(getattr(te, n, None)):
             fn = getattr(te, n)
             break
@@ -571,14 +1410,12 @@ def extract_text(data: bytes, name: str, ext: str) -> str:
     try:
         stream = io.BytesIO(data)
         stream.name = name
-        # Try the temp path first; the adapter filters arguments against the
-        # actual extractor signature and avoids duplicate positional/keyword args.
         attempts = [
-            lambda: call(fn, tmp, path=tmp, file_path=tmp, filename=name,
-                         ext=ext, extension=ext),
-            lambda: call(fn, file=stream, fileobj=stream, uploaded_file=stream,
-                         bytes=data, content=data, filename=name, ext=ext,
-                         extension=ext),
+            lambda: call(fn, tmp, path=tmp, file_path=tmp, filename=name, ext=ext, extension=ext),
+            lambda: call(
+                fn, file=stream, fileobj=stream, uploaded_file=stream,
+                bytes=data, content=data, filename=name, ext=ext, extension=ext,
+            ),
         ]
         for attempt in attempts:
             try:
@@ -598,8 +1435,6 @@ def extract_text(data: bytes, name: str, ext: str) -> str:
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
 
-        # If the project's extractor failed (including a missing dependency),
-        # use the standard library-facing fallback for the supported formats.
         try:
             return _fallback_extract_text(data, name, ext)
         except Exception as fallback_error:  # noqa: BLE001
@@ -628,11 +1463,17 @@ def run_prediction(router, text: str, name: str) -> dict:
         else:
             th = find_threshold()
             auto = bool(conf is not None and th is not None and conf >= (th / 100 if th > 1 else th))
-    return {"raw": raw, "theme": pick(raw, "theme", "predicted_theme", "label", "predicted_label", "category"),
-            "department": canon_dept(pick(raw, "department", "predicted_department", "suggested_department",
-                                          "target_department")),
-            "confidence": conf, "reason": pick(raw, "routing_reason", "reason", "explanation"),
-            "status_raw": status_raw, "auto": bool(auto)}
+    return {
+        "raw": raw,
+        "theme": pick(raw, "theme", "predicted_theme", "label", "predicted_label", "category"),
+        "department": canon_dept(
+            pick(raw, "department", "predicted_department", "suggested_department", "target_department")
+        ),
+        "confidence": conf,
+        "reason": pick(raw, "routing_reason", "reason", "explanation"),
+        "status_raw": status_raw,
+        "auto": bool(auto),
+    }
 
 
 def extract_id(out):
@@ -650,11 +1491,11 @@ def extract_id(out):
 
 def validate(name: str, data: bytes):
     if Path(name).suffix.lower() not in ALLOWED:
-        return "Unsupported file type. Use PDF, DOCX or TXT."
+        return "Unsupported file type. Use PDF, DOCX, or TXT."
     if not data:
         return "The file is empty."
     if len(data) > MAX_MB * 1024 * 1024:
-        return f"The file is larger than {MAX_MB} MB."
+        return f"The file exceeds the {MAX_MB} MB limit."
     return None
 
 
@@ -663,15 +1504,23 @@ def process_file(uf, router, seen: set) -> dict:
     ext = Path(name).suffix.lower()
     uf.seek(0)
     data = uf.getvalue()
-    r = {"filename": name, "state": "error", "msg": "", "theme": None, "department": None,
-         "confidence": None, "reason": None}
+    r = {
+        "filename": name,
+        "size": len(data),
+        "state": "error",
+        "msg": "",
+        "theme": None,
+        "department": None,
+        "confidence": None,
+        "reason": None,
+    }
     problem = validate(name, data)
     if problem:
         r.update(state="invalid", msg=problem)
         return r
     h = hashlib.sha256(data).hexdigest()
     if h in seen:
-        r.update(state="duplicate", msg="This file appears more than once in the current batch.")
+        r.update(state="duplicate", msg="Duplicate file skipped within the same upload batch.")
         return r
     seen.add(h)
     try:
@@ -683,7 +1532,10 @@ def process_file(uf, router, seen: set) -> dict:
                 dup = None
             if dup:
                 dd = norm_doc(dup) if to_dict(dup) else {}
-                r.update(state="duplicate", msg=f"Already uploaded as \u201c{dd.get('filename', 'an existing document')}\u201d.")
+                r.update(
+                    state="duplicate",
+                    msg=f"Already stored in library as \u201c{dd.get('filename', 'an existing document')}\u201d.",
+                )
                 return r
         text = extract_text(data, name, ext)
         if not text.strip():
@@ -698,12 +1550,35 @@ def process_file(uf, router, seen: set) -> dict:
         threshold_value = find_threshold()
         threshold_value = to_conf(threshold_value) if threshold_value is not None else 0.75
         uf.seek(0)
-        out = call(save, file=uf, fileobj=uf, bytes=data, filename=name, ext=ext, size=len(data),
-                   mime=getattr(uf, "type", None), hash=h, text=text, prediction=p["raw"] or p,
-                   theme=p["theme"], department=p["department"], confidence=p["confidence"],
-                   confidence_threshold=threshold_value,
-                   reason=p["reason"], status=status_val, auto=p["auto"], review=not p["auto"],
-                   reviewer=USER)
+        out = call(
+            save,
+            file=uf,
+            fileobj=uf,
+            bytes=data,
+            filename=name,
+            ext=ext,
+            size=len(data),
+            mime=getattr(uf, "type", None),
+            hash=h,
+            text=text,
+            prediction=p["raw"] or p,
+            theme=p["theme"],
+            department=p["department"],
+            confidence=p["confidence"],
+            confidence_threshold=threshold_value,
+            reason=p["reason"],
+            status=status_val,
+            auto=p["auto"],
+            review=not p["auto"],
+            reviewer=USER,
+        )
+        if isinstance(out, dict) and out.get("success") is False:
+            if out.get("duplicate"):
+                r.update(state="duplicate", msg=out.get("message") or "Duplicate document detected.")
+            else:
+                r.update(state="error", msg=out.get("message") or "Failed to save document.")
+            return r
+
         final_cls = None
         did = extract_id(out)
         getter = find("get_document")
@@ -713,45 +1588,57 @@ def process_file(uf, router, seen: set) -> dict:
             except Exception:  # noqa: BLE001
                 pass
         if final_cls is None:
-            final_cls = norm_doc(out)["cls"] if to_dict(out) and pick(to_dict(out), "status", "routing_status") else \
-                ("auto" if p["auto"] else "pending")
+            final_cls = (
+                norm_doc(out)["cls"]
+                if to_dict(out) and pick(to_dict(out), "status", "routing_status")
+                else ("auto" if p["auto"] else "pending")
+            )
         if final_cls in ("auto", "approved"):
             r["state"] = "routed"
-        elif final_cls in ("pending",):
+        elif final_cls == "pending":
             r["state"] = "review"
         else:
-            r.update(state="error", msg="The document was saved but its routing status is unclear.")
+            r.update(state="error", msg="The document was saved but its routing status could not be verified.")
     except Exception as e:  # noqa: BLE001
         message = clean_err(e)
         if "pypdf" in message.lower() or "missing dependency for .pdf" in message.lower():
-            message += " | Install with: python -m pip install pypdf"
+            message += " | Run: python -m pip install pypdf"
         r.update(state="error", msg=message)
     return r
 
 
 # --------------------------------------------------------------------------- #
-# UI helpers
+# Formatting & Reusable UI Components
 # --------------------------------------------------------------------------- #
 def fmt_dt(v) -> str:
     return "\u2014" if v is None or pd.isna(v) else pd.Timestamp(v).strftime("%d %b %Y, %H:%M")
 
 
 def fmt_size(n: int) -> str:
+    if n is None:
+        return "\u2014"
     return f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"
 
 
 def pill(cls: str, label=None) -> str:
-    return f'<span class="pill p-{cls}">{esc(label or LABELS.get(cls, cls))}</span>'
+    return f'<span class="dr-pill pill-{cls}">{esc(label or LABELS.get(cls, cls))}</span>'
 
 
 def conf_bar(v) -> str:
     if v is None:
         return "\u2014"
     pct = max(0.0, min(100.0, v * 100))
-    return f'<div class="conf"><div class="bar"><i style="width:{pct:.0f}%"></i></div><span>{pct:.1f}%</span></div>'
+    tone = "high" if pct >= 75 else ("mid" if pct >= 50 else "low")
+    return (
+        f'<div class="conf-wrap">'
+        f'<div class="conf-track"><i class="conf-fill {tone}" style="width:{pct:.0f}%"></i></div>'
+        f'<span class="conf-val">{pct:.1f}%</span>'
+        f'</div>'
+    )
 
 
-def table(rows: list, cols: list) -> None:
+def render_table(rows: list, cols: list) -> None:
+    dash = "\u2014"
     head = "".join(f"<th>{esc(h)}</th>" for h, _, _ in cols)
     body = []
     for r in rows:
@@ -759,16 +1646,24 @@ def table(rows: list, cols: list) -> None:
         for _, k, kind in cols:
             v = r.get(k)
             if kind == "pill":
-                cell = pill(r.get("cls", "other"))
+                cell = pill(r.get("cls", "other"), r.get("status"))
             elif kind == "conf":
                 cell = conf_bar(v)
             elif kind == "date":
                 cell = fmt_dt(v)
+            elif kind == "mono":
+                val_text = esc(v) if v not in (None, "") else dash
+                cell = f'<span class="mono">{val_text}</span>'
             else:
-                cell = esc(v) if v not in (None, "") else "\u2014"
+                cell = esc(v) if v not in (None, "") else dash
             tds.append(f"<td>{cell}</td>")
         body.append("<tr>" + "".join(tds) + "</tr>")
-    md(f'<div class="tbl-wrap"><table class="tbl"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
+    md(
+        f'<div class="dr-table-wrap"><table class="dr-table">'
+        f'<thead><tr>{head}</tr></thead>'
+        f'<tbody>{"".join(body)}</tbody>'
+        f'</table></div>'
+    )
 
 
 def flash() -> None:
@@ -777,22 +1672,26 @@ def flash() -> None:
         (st.success if f[0] == "success" else st.error)(f[1])
 
 
-def go(page: str) -> None:
+def navigate_to(page: str) -> None:
     st.session_state["nav"] = page
 
 
-def style(fig, h=320):
-    fig.update_layout(height=h, margin=dict(l=6, r=6, t=10, b=6),
-                      paper_bgcolor="#11151D", plot_bgcolor="#11151D",
-                      font=dict(family="Inter, Segoe UI, sans-serif", color="#D7DFEA", size=12),
-                      legend=dict(orientation="h", y=-0.18, font=dict(color="#C7D0DE")),
-                      hoverlabel=dict(bgcolor="#202938", font_color="#F1F5FB"))
-    fig.update_xaxes(gridcolor="#293241", zeroline=False, color="#AAB6C7")
-    fig.update_yaxes(gridcolor="#293241", zeroline=False, color="#AAB6C7")
+def style_fig(fig, height: int = 310):
+    fig.update_layout(
+        height=height,
+        margin=dict(l=8, r=12, t=12, b=8),
+        paper_bgcolor="#171F2A",
+        plot_bgcolor="#171F2A",
+        font=dict(family="Inter, Segoe UI, sans-serif", color="#CBD5E1", size=12),
+        legend=dict(orientation="h", y=-0.18, font=dict(color="#94A3B8")),
+        hoverlabel=dict(bgcolor="#263447", bordercolor="#3A4B64", font_color="#F8FAFC"),
+    )
+    fig.update_xaxes(gridcolor="#2A374A", zeroline=False, color="#94A3B8")
+    fig.update_yaxes(gridcolor="#2A374A", zeroline=False, color="#94A3B8")
     return fig
 
 
-def show(fig) -> None:
+def show_fig(fig) -> None:
     cfg = {"displayModeBar": False}
     try:
         st.plotly_chart(fig, width="stretch", config=cfg)
@@ -800,7 +1699,7 @@ def show(fig) -> None:
         st.plotly_chart(fig, use_container_width=True, config=cfg)
 
 
-def counts(docs, key, only=None, label="Documents"):
+def counts_df(docs, key, only=None, label="Documents"):
     c = {}
     for d in docs:
         if only and d["cls"] not in only:
@@ -811,228 +1710,382 @@ def counts(docs, key, only=None, label="Documents"):
     return pd.DataFrame({"name": list(c.keys()), label: list(c.values())}).sort_values(label, ascending=False)
 
 
-def hbar(df, color="#2563EB", h=340):
+def chart_hbar(df, color="#38BDF8", height=320):
     fig = px.bar(df, x="Documents", y="name", orientation="h")
     fig.update_traces(marker_color=color, hovertemplate="%{y}: %{x}<extra></extra>")
     fig.update_yaxes(title=None, categoryorder="total ascending")
     fig.update_xaxes(title=None)
-    return style(fig, max(h, 26 * len(df) + 60))
+    return style_fig(fig, max(height, 26 * len(df) + 60))
 
 
-def donut(labels, values, h=300):
-    fig = go.Figure(go.Pie(labels=labels, values=values, hole=0.62, sort=False,
-                           marker=dict(colors=[COLORS.get(l, "#2563EB") for l in labels]),
-                           textinfo="percent", hovertemplate="%{label}: %{value}<extra></extra>"))
-    return style(fig, h)
+def chart_donut(labels, values, height=300, palette=None):
+    colors = palette or [COLORS.get(lbl, "#38BDF8") for lbl in labels]
+    fig = go.Figure(
+        go.Pie(
+            labels=labels,
+            values=values,
+            hole=0.64,
+            sort=False,
+            marker=dict(colors=colors, line=dict(color="#171F2A", width=2)),
+            textinfo="percent",
+            hovertemplate="%{label}: %{value} (%{percent})<extra></extra>",
+        )
+    )
+    return style_fig(fig, height)
 
 
-def preview(doc: dict, ctx: str) -> None:
+def preview_document(doc: dict, ctx: str) -> None:
     data = fetch_file(doc["id"])
     if not data:
-        st.info("The original file is not available for this document.")
+        st.info("Original file bytes are not available on disk for this record.")
         return
     ext = Path(str(doc["filename"])).suffix.lower()
     if ext == ".pdf" and len(data) <= 8 * 1024 * 1024:
         b64 = base64.b64encode(data).decode()
-        md(f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="520" '
-           f'style="border:1px solid #E2E8F0;border-radius:10px;background:#fff"></iframe>')
+        md(
+            f'<iframe src="data:application/pdf;base64,{b64}" width="100%" height="500" '
+            f'style="border:1px solid #3A4B64;border-radius:10px;background:#111821"></iframe>'
+        )
     elif ext == ".txt":
-        st.text_area("Preview", data.decode("utf-8", "replace")[:6000], height=320, disabled=True,
-                     key=f"pv_{ctx}_{doc['id']}")
+        st.text_area(
+            "Document text preview",
+            data.decode("utf-8", "replace")[:8000],
+            height=320,
+            disabled=True,
+            key=f"pv_{ctx}_{doc['id']}",
+        )
     else:
-        st.caption("Inline preview is not available for this file type. Download the original to view it.")
-    st.download_button("Download original", data, file_name=str(doc["filename"]), key=f"dl_{ctx}_{doc['id']}")
+        st.caption("Inline preview is supported for PDF and TXT files. Download the original file below.")
+    st.download_button(
+        "Download original file",
+        data,
+        file_name=str(doc["filename"]),
+        key=f"dl_{ctx}_{doc['id']}",
+    )
 
 
 # --------------------------------------------------------------------------- #
 # Pages
 # --------------------------------------------------------------------------- #
 def page_overview(docs):
-    header("Overview", "Routing activity across your document library.", "grid")
+    render_header(
+        "Overview",
+        "Monitor document classification, routing activity, and system performance.",
+        "layout-dashboard",
+        show_brand_image=True,
+    )
     flash()
-    _, c = st.columns([5, 1.4])
-    c.button("Upload documents", type="primary", on_click=go, args=("Upload Documents",), key="ov_up")
+
     total = len(docs)
     n = {k: sum(1 for d in docs if d["cls"] == k) for k in LABELS}
-    rate = (n["auto"] / total * 100) if total else 0
-    md('<div class="kpis">'
-       + kpi("Total documents", total, "In the library", "file", "slate")
-       + kpi("Automatically routed", n["auto"], "No human review needed", "route", "blue")
-       + kpi("Pending reviews", n["pending"], "Waiting for a decision", "clock", "amber")
-       + kpi("Approved documents", n["approved"], "Confirmed by a reviewer", "check", "green")
-       + kpi("Routing rate", f"{rate:.1f}%", "Auto-routed of all documents", "chart", "blue") + "</div>")
+    failed_count = n["failed"] + n["rejected"]
+    auto_rate = (n["auto"] / total * 100) if total else 0.0
+    review_rate = ((n["pending"] + n["approved"] + n["rejected"]) / total * 100) if total else 0.0
+    confs = [d["confidence"] for d in docs if d["confidence"] is not None]
+    avg_conf = (sum(confs) / len(confs) * 100) if confs else None
+
+    md(
+        '<div class="kpi-grid-4">'
+        + kpi_card("Total Documents", total, "Indexed in SQLite repository", "file-text", "neutral")
+        + kpi_card("Auto-Routed", n["auto"], "Dispatched automatically", "check-circle-2", "success")
+        + kpi_card("Pending Review", n["pending"], "Awaiting human verification", "clock", "warning")
+        + kpi_card("Failed Documents", failed_count, "Rejected or processing errors", "alert-triangle", "danger")
+        + "</div>"
+    )
+
+    md(
+        '<div class="kpi-grid-3">'
+        + kpi_card("Auto-Routing Rate", f"{auto_rate:.1f}%", "Share routed without manual review", "sparkles", "accent")
+        + kpi_card(
+            "Average Confidence",
+            f"{avg_conf:.1f}%" if avg_conf is not None else "—",
+            f"Across {len(confs)} scored documents" if confs else "No confidence scores yet",
+            "gauge",
+            "success",
+        )
+        + kpi_card("Human Review Rate", f"{review_rate:.1f}%", "Escalated to review queue", "user-check", "warning")
+        + "</div>"
+    )
+
     if not docs:
-        empty("No documents yet", "Upload your first documents to see routing activity here.", "upload")
+        render_empty(
+            "No documents in repository yet",
+            "Upload PDF, DOCX, or TXT files in Upload Documents to populate live telemetry.",
+            "cloud-upload",
+        )
         return
-    a, b = st.columns([3, 2])
-    with a.container(border=True):
-        md('<div class="ct">Department distribution</div><div class="cs">Documents routed or approved per department</div>')
-        df = counts(docs, "department", only=("auto", "approved"))
-        if df.empty:
-            empty("Nothing routed yet", "Routed and approved documents appear here.", "building")
+
+    c1, c2 = st.columns(2)
+    with c1.container(border=True):
+        md('<div class="card-title">Document Processing Activity</div><div class="card-sub">Daily ingestion volume over time</div>')
+        dated = [pd.Timestamp(d["uploaded_at"]).normalize() for d in docs if not pd.isna(d["uploaded_at"])]
+        if not dated:
+            render_empty("No timestamped activity", "Upload dates are not available yet.", "clock")
         else:
-            show(hbar(df.head(10)))
-    with b.container(border=True):
-        md('<div class="ct">Document status</div><div class="cs">Current state of every document</div>')
-        lab = [LABELS[k] for k in LABELS if n[k]]
-        show(donut(lab, [n[k] for k in LABELS if n[k]]))
-    md('<div class="ct" style="margin:18px 0 8px">Recent document activity</div>')
-    recent = sorted(docs, key=lambda d: (pd.isna(d["uploaded_at"]), d["uploaded_at"] if not pd.isna(d["uploaded_at"]) else 0),
-                    reverse=True)[:8]
-    table(recent, [("Document", "filename", ""), ("Theme", "theme", ""), ("Department", "dept_view", ""),
-                   ("Confidence", "confidence", "conf"), ("Status", "status", "pill"), ("Uploaded", "uploaded_at", "date")])
+            ts_df = pd.Series(dated).value_counts().sort_index().reset_index()
+            ts_df.columns = ["Date", "Documents"]
+            fig = go.Figure(
+                go.Scatter(
+                    x=ts_df["Date"],
+                    y=ts_df["Documents"],
+                    mode="lines+markers",
+                    line=dict(color="#38BDF8", width=2.4),
+                    marker=dict(size=6, color="#38BDF8"),
+                    fill="tozeroy",
+                    fillcolor="rgba(56, 189, 248, 0.10)",
+                    hovertemplate="%{x|%d %b %Y}: %{y} docs<extra></extra>",
+                )
+            )
+            fig.update_xaxes(title=None)
+            fig.update_yaxes(title=None, rangemode="tozero")
+            show_fig(style_fig(fig, 290))
+
+    with c2.container(border=True):
+        md('<div class="card-title">Routing Status Distribution</div><div class="card-sub">Breakdown by current lifecycle state</div>')
+        active_keys = [k for k in LABELS if n[k] > 0]
+        show_fig(chart_donut([LABELS[k] for k in active_keys], [n[k] for k in active_keys], 290))
+
+    c3, c4 = st.columns(2)
+    with c3.container(border=True):
+        md('<div class="card-title">Department Distribution</div><div class="card-sub">Documents assigned or suggested per department</div>')
+        dept_df = counts_df(docs, "dept_view")
+        if dept_df.empty:
+            render_empty("No department assignments", "Routed documents will appear here.", "building-2")
+        else:
+            show_fig(chart_hbar(dept_df.head(10), "#38BDF8", 300))
+
+    with c4.container(border=True):
+        md('<div class="card-title">Document Theme Distribution</div><div class="card-sub">Top predicted document themes</div>')
+        theme_df = counts_df(docs, "theme")
+        if theme_df.empty:
+            render_empty("No themes predicted yet", "Classified document themes appear here.", "file-text")
+        else:
+            show_fig(chart_hbar(theme_df.head(10), "#3B82F6", 300))
+
+    md('<div class="card-title" style="margin:18px 0 8px">Recent Documents</div>')
+    recent = sorted(
+        docs,
+        key=lambda d: (pd.isna(d["uploaded_at"]), d["uploaded_at"] if not pd.isna(d["uploaded_at"]) else 0),
+        reverse=True,
+    )[:8]
+    render_table(
+        recent,
+        [
+            ("Filename", "filename", ""),
+            ("Theme", "theme", ""),
+            ("Department", "dept_view", ""),
+            ("Confidence", "confidence", "conf"),
+            ("Status", "status", "pill"),
+            ("Uploaded", "uploaded_at", "date"),
+        ],
+    )
 
 
 def page_upload(docs):
-    header("Upload documents", "Classify files and route them to the right department.", "upload")
+    render_header(
+        "Upload Documents",
+        "Drag and drop PDF, DOCX, or TXT files for automated ML classification and routing.",
+        "cloud-upload",
+    )
     th = find_threshold()
-    md('<div class="note">Accepted formats: PDF, DOCX and TXT, up to '
-       f'{MAX_MB} MB each. Documents the model is confident about are routed automatically; the rest go to Human Review.'
-       + (f" Auto-route confidence threshold: <b>{th * 100 if th <= 1 else th:.0f}%</b>." if th else "") + "</div>")
+    th_text = f" Auto-route threshold: <b>{th * 100 if th <= 1 else th:.0f}%</b>." if th else ""
+    md(
+        f'<div class="dr-banner">Supported formats: <b>PDF</b>, <b>DOCX</b>, and <b>TXT</b> up to '
+        f'<b>{MAX_MB} MB</b> per file. Each file is hashed with SHA-256 to prevent duplicates and processed '
+        f'independently.{th_text}</div>'
+    )
+
     uk = st.session_state.setdefault("uk", 0)
-    files = st.file_uploader("Drop files here", type=["pdf", "docx", "txt"], accept_multiple_files=True,
-                             key=f"up_{uk}", label_visibility="collapsed")
+    files = st.file_uploader(
+        "Drop files here",
+        type=["pdf", "docx", "txt"],
+        accept_multiple_files=True,
+        key=f"up_{uk}",
+        label_visibility="collapsed",
+    )
+
     if files:
         rows = []
         for f in files:
-            p = validate(f.name, f.getvalue())
-            rows.append({"name": f.name, "type": Path(f.name).suffix.upper().lstrip("."), "size": fmt_size(f.size),
-                         "state": p or "Ready", "cls": "failed" if p else "approved"})
-        table(rows, [("File", "name", ""), ("Type", "type", ""), ("Size", "size", ""), ("Validation", "state", "")])
+            problem = validate(f.name, f.getvalue())
+            rows.append({
+                "filename": f.name,
+                "ext": Path(f.name).suffix.upper().lstrip("."),
+                "size": fmt_size(f.size),
+                "cls": "failed" if problem else "auto",
+                "status": problem or "Ready to process",
+            })
+        render_table(
+            rows,
+            [
+                ("Filename", "filename", ""),
+                ("Format", "ext", "mono"),
+                ("Size", "size", "mono"),
+                ("Validation", "status", "pill"),
+            ],
+        )
         st.write("")
-        if st.button(f"Process {len(files)} document{'s' if len(files) != 1 else ''}", type="primary", key="proc"):
+        if st.button(
+            f"Classify & Route {len(files)} Document{'s' if len(files) != 1 else ''}",
+            type="primary",
+            key="proc_btn",
+        ):
             try:
                 router = get_router()
             except Exception as e:  # noqa: BLE001
-                st.error(f"The classification model could not be loaded: {clean_err(e)}")
+                st.error(f"Classification model failed to load: {clean_err(e)}")
                 return
-            prog, seen, results = st.progress(0.0, text="Processing..."), set(), []
+
+            progress = st.progress(0.0, text="Initializing batch pipeline...")
+            seen, results = set(), []
             for i, f in enumerate(files):
-                prog.progress(i / len(files), text=f"Processing {f.name}")
+                progress.progress(i / len(files), text=f"Processing ({i + 1}/{len(files)}): {f.name}")
                 try:
                     results.append(process_file(f, router, seen))
                 except Exception as exc:  # noqa: BLE001
                     results.append({
-                        "filename": Path(f.name).name, "state": "error",
-                        "msg": clean_err(exc), "theme": None, "department": None,
-                        "confidence": None, "reason": None,
+                        "filename": Path(f.name).name,
+                        "size": getattr(f, "size", None),
+                        "state": "error",
+                        "msg": clean_err(exc),
+                        "theme": None,
+                        "department": None,
+                        "confidence": None,
+                        "reason": None,
                     })
-            prog.progress(1.0, text="Batch processing complete")
-            prog.empty()
+            progress.progress(1.0, text="Batch complete")
+            progress.empty()
             st.session_state["results"] = results
             st.session_state["uk"] = uk + 1
             st.rerun()
+
     results = st.session_state.get("results")
     if results:
         st.write("")
-        c1, c2 = st.columns([5, 1])
-        done = {k: sum(1 for r in results if r["state"] == k) for k in ("routed", "review", "duplicate", "invalid", "error")}
-        c1.markdown(f"**Results:** {done['routed']} routed \u00b7 {done['review']} sent to review \u00b7 "
-                    f"{done['duplicate'] + done['invalid'] + done['error']} not saved")
-        if c2.button("Clear results", key="clr"):
+        c1, c2 = st.columns([5, 1.2])
+        counts_res = {
+            k: sum(1 for r in results if r["state"] == k)
+            for k in ("routed", "review", "duplicate", "invalid", "error")
+        }
+        c1.markdown(
+            f"**Batch Summary:** {counts_res['routed']} Auto-Routed · "
+            f"{counts_res['review']} Pending Review · "
+            f"{counts_res['duplicate']} Duplicate · "
+            f"{counts_res['invalid'] + counts_res['error']} Failed"
+        )
+        if c2.button("Clear Results", key="clr_res"):
             st.session_state.pop("results", None)
             st.rerun()
-        pill_map = {"routed": ("auto", "Auto-routed"), "review": ("pending", "Sent to review"),
-                    "duplicate": ("other", "Duplicate"), "invalid": ("failed", "Invalid"), "error": ("rejected", "Failed")}
+
+        pill_map = {
+            "routed": ("auto", "Auto-Routed"),
+            "review": ("pending", "Pending Review"),
+            "duplicate": ("other", "Duplicate"),
+            "invalid": ("failed", "Failed"),
+            "error": ("failed", "Failed"),
+        }
         for r in results:
             pc, pl = pill_map[r["state"]]
-            meta = ""
-            if r["theme"] or r["department"]:
-                conf = f"{r['confidence'] * 100:.1f}%" if r["confidence"] is not None else "\u2014"
-                meta = (f'<div class="rm"><span>Theme <b>{esc(r["theme"] or chr(8212))}</b></span>'
-                        f'<span>Department <b>{esc(r["department"] or chr(8212))}</b></span>'
-                        f'<span>Confidence <b>{conf}</b></span></div>')
-            line = r["msg"] or r["reason"]
-            md(f'<div class="res"><div class="ri">{icon("file", 18)}</div><div class="rb"><div class="rt">'
-               f'<span class="rn">{esc(r["filename"])}</span>{pill(pc, pl)}</div>{meta}'
-               + (f'<div class="rr">{esc(("Routing reason: " if r["state"] in ("routed", "review") else "") + str(line))}</div>' if line else "")
-               + "</div></div>")
+            conf_str = f"{r['confidence'] * 100:.1f}%" if r["confidence"] is not None else "—"
+            size_str = fmt_size(r.get("size")) if r.get("size") is not None else "—"
+            meta_html = (
+                f'<div class="res-meta">'
+                f'<span>Theme: <b>{esc(r["theme"] or "—")}</b></span>'
+                f'<span>Assigned Department: <b>{esc(r["department"] or "—")}</b></span>'
+                f'<span>Confidence: <b>{conf_str}</b></span>'
+                f'<span>Size: <b>{size_str}</b></span>'
+                f'</div>'
+            )
+            detail = r["msg"] or r["reason"]
+            detail_html = f'<div class="res-note">{esc(detail)}</div>' if detail else ""
+            md(
+                f'<div class="res-card st-{r["state"]}">'
+                f'<div class="res-icon">{icon("file-text", 18)}</div>'
+                f'<div class="res-body">'
+                f'<div class="res-top"><span class="res-name">{esc(r["filename"])}</span>{pill(pc, pl)}</div>'
+                f'{meta_html}{detail_html}'
+                f'</div></div>'
+            )
     elif not files:
         st.write("")
-        empty("No files selected", "Drag files into the area above, or browse your computer, to get started.", "upload")
+        render_empty(
+            "Ready for document ingestion",
+            "Select or drag one or more PDF, DOCX, or TXT files above to classify and route them.",
+            "cloud-upload",
+        )
 
 
 def page_history(docs):
-    header("Document history", "Search, filter and open every uploaded document.", "file")
+    render_header(
+        "Document History",
+        "Search, filter, preview, and download all processed documents.",
+        "history",
+    )
     if not docs:
-        empty("No documents yet", "Documents you upload will be listed here.", "file")
+        render_empty("No documents found", "Uploaded documents will appear in this searchable ledger.", "history")
         return
-    c1, c2, c3, c4 = st.columns([2.2, 1.4, 1.4, 1.4])
-    q = c1.text_input("Search", placeholder="Search by file name or theme", key="h_q")
-    dep = c2.selectbox("Department", ["All"] + sorted({d["dept_view"] for d in docs if d["dept_view"]}), key="h_d")
-    thm = c3.selectbox("Theme", ["All"] + sorted({d["theme"] for d in docs if d["theme"]}), key="h_t")
-    sts = c4.selectbox("Status", ["All"] + list(LABELS.values()), key="h_s")
-    rows = [d for d in docs
-            if (not q or q.lower() in str(d["filename"]).lower() or q.lower() in str(d["theme"] or "").lower())
-            and (dep == "All" or d["dept_view"] == dep) and (thm == "All" or d["theme"] == thm)
-            and (sts == "All" or d["status"] == sts)]
-    rows.sort(key=lambda d: (pd.isna(d["uploaded_at"]), d["uploaded_at"] if not pd.isna(d["uploaded_at"]) else 0), reverse=True)
-    st.caption(f"{len(rows)} of {len(docs)} documents")
+
+    f1, f2, f3, f4 = st.columns([2.2, 1.3, 1.3, 1.2])
+    q = f1.text_input("Search filename or theme", placeholder="Filter by filename or theme...", key="hist_q")
+    dep = f2.selectbox("Department", ["All"] + sorted({d["dept_view"] for d in docs if d["dept_view"]}), key="hist_dep")
+    thm = f3.selectbox("Theme", ["All"] + sorted({d["theme"] for d in docs if d["theme"]}), key="hist_thm")
+    sts = f4.selectbox("Status", ["All"] + list(LABELS.values()), key="hist_sts")
+
+    valid_dates = [pd.Timestamp(d["uploaded_at"]).date() for d in docs if not pd.isna(d["uploaded_at"])]
+    start_date, end_date = None, None
+    if valid_dates:
+        d1, d2, _ = st.columns([1.2, 1.2, 3.6])
+        start_date = d1.date_input("From date", value=min(valid_dates), key="hist_from")
+        end_date = d2.date_input("To date", value=max(valid_dates), key="hist_to")
+
+    rows = []
+    for d in docs:
+        if q and q.lower() not in str(d["filename"]).lower() and q.lower() not in str(d["theme"] or "").lower():
+            continue
+        if dep != "All" and d["dept_view"] != dep:
+            continue
+        if thm != "All" and d["theme"] != thm:
+            continue
+        if sts != "All" and d["status"] != sts:
+            continue
+        if start_date and end_date and not pd.isna(d["uploaded_at"]):
+            doc_d = pd.Timestamp(d["uploaded_at"]).date()
+            if doc_d < start_date or doc_d > end_date:
+                continue
+        rows.append(d)
+
+    rows.sort(
+        key=lambda d: (pd.isna(d["uploaded_at"]), d["uploaded_at"] if not pd.isna(d["uploaded_at"]) else 0),
+        reverse=True,
+    )
+    st.caption(f"Showing {len(rows)} of {len(docs)} documents")
+
     if not rows:
-        empty("No matching documents", "Try a different search or clear the filters.", "file")
+        render_empty("No matching documents", "Adjust your search query or filter criteria.", "history")
         return
-    table(rows[:300], [("Filename", "filename", ""), ("Theme", "theme", ""), ("Department", "dept_view", ""),
-                       ("Confidence", "confidence", "conf"), ("Status", "status", "pill"), ("Uploaded", "uploaded_at", "date")])
+
+    render_table(
+        rows[:300],
+        [
+            ("Filename", "filename", ""),
+            ("Theme", "theme", ""),
+            ("Department", "dept_view", ""),
+            ("Confidence", "confidence", "conf"),
+            ("Status", "status", "pill"),
+            ("Upload Date", "uploaded_at", "date"),
+        ],
+    )
+
     st.write("")
-    with st.expander("Preview or download a document"):
+    with st.expander("Document Preview & Download", expanded=False):
         pool = rows[:300]
-        sel = st.selectbox("Document", range(len(pool)), format_func=lambda i: pool[i]["filename"], key="h_sel")
-        preview(pool[sel], "hist")
-
-
-def page_review(docs):
-    header("Human review", "Confirm or correct documents the model was unsure about.", "check")
-    flash()
-    pend = [d for d in docs if d["cls"] == "pending"]
-    if not pend:
-        empty("Nothing to review", "Every document has been routed. New uncertain documents will appear here.", "check")
-        return
-    sel = st.selectbox(f"{len(pend)} pending", range(len(pend)), key="rv_sel",
-                       format_func=lambda i: pend[i]["filename"])
-    d = pend[sel]
-    left, right = st.columns([3, 2])
-    with left.container(border=True):
-        md('<div class="ct">Document preview</div>')
-        preview(d, "rev")
-    with right:
-        with st.container(border=True):
-            md('<div class="ct">Model suggestion</div>')
-            md(f'<div style="font-size:13.5px;line-height:1.9">Theme: <b>{esc(d["theme"] or chr(8212))}</b><br>'
-               f'Suggested department: <b>{esc(d["suggested"] or chr(8212))}</b></div>')
-            md(conf_bar(d["confidence"]))
-            if d["reason"]:
-                st.caption(f"Reason: {d['reason']}")
-        with st.container(border=True):
-            md('<div class="ct">Approve and move</div>')
-            with st.form(f"ap_{d['id']}"):
-                idx = DEPARTMENTS.index(d["suggested"]) if d["suggested"] in DEPARTMENTS else 0
-                dept = st.selectbox("Department", DEPARTMENTS, index=idx)
-                if st.form_submit_button("Approve and move", type="primary"):
-                    try:
-                        call(find("approve_and_move_document"), d["id"], department=dept,
-                             reviewer=USER, theme=d["theme"], notes="Approved in human review")
-                        st.session_state["flash"] = ("success", f"{d['filename']} was moved to {dept}.")
-                        st.rerun()
-                    except Exception as e:  # noqa: BLE001
-                        if type(e).__name__ in ("RerunException", "StopException"):
-                            raise
-                        st.error(f"Could not approve this document: {clean_err(e)}")
-        with st.container(border=True):
-            md('<div class="ct">Reject</div>')
-            with st.form(f"rj_{d['id']}"):
-                why = st.text_area("Reason", placeholder="Why is this document being rejected?")
-                if st.form_submit_button("Reject document"):
-                    if not why.strip():
-                        st.error("Enter a reason before rejecting.")
-                    else:
-                        try:
-                            reject_document(d["id"], why.strip())
-                            st.session_state["flash"] = ("success", f"{d['filename']} was rejected.")
-                            st.rerun()
-                        except Exception as e:  # noqa: BLE001
-                            if type(e).__name__ in ("RerunException", "StopException"):
-                                raise
-                            st.error(f"Could not reject this document: {clean_err(e)}")
+        sel = st.selectbox(
+            "Select document",
+            range(len(pool)),
+            format_func=lambda i: f"{pool[i]['filename']} ({pool[i]['status']})",
+            key="hist_preview_sel",
+        )
+        preview_document(pool[sel], "hist")
 
 
 def reject_document(doc_id, reason: str) -> None:
@@ -1044,121 +2097,421 @@ def reject_document(doc_id, reason: str) -> None:
     if not upd:
         raise RuntimeError("No reject function was found in document_manager or database.")
     call(upd, doc_id, doc_id=doc_id, status="rejected", notes=reason, reason=reason, reviewer=USER)
-    log = find("add_audit_log", "log_audit", "create_audit_log", "log_audit_event", "insert_audit_log",
-               "add_audit_entry", "record_audit", "log_action")
+    log = find(
+        "add_audit_log", "log_audit", "create_audit_log", "log_audit_event",
+        "insert_audit_log", "add_audit_entry", "record_audit", "log_action",
+    )
     if log:
-        call(log, doc_id=doc_id, action="document_rejected", old="pending", new="rejected",
-             reviewer=USER, notes=reason)
+        call(log, doc_id=doc_id, action="document_rejected", old="pending", new="rejected", reviewer=USER, notes=reason)
+
+
+def page_review(docs):
+    render_header(
+        "Human Review",
+        "Inspect uncertain classifications, verify content, and approve or reject routing.",
+        "clipboard-check",
+    )
+    flash()
+
+    pending_docs = [d for d in docs if d["cls"] == "pending"]
+    approved_count = sum(1 for d in docs if d["cls"] == "approved")
+    rejected_count = sum(1 for d in docs if d["cls"] == "rejected")
+
+    md(
+        '<div class="kpi-grid-3">'
+        + kpi_card("Pending Queue", len(pending_docs), "Requires human decision", "clock", "warning")
+        + kpi_card("Approved", approved_count, "Manually verified & routed", "check-circle-2", "success")
+        + kpi_card("Rejected", rejected_count, "Declined during review", "x-circle", "danger")
+        + "</div>"
+    )
+
+    if not pending_docs:
+        render_empty(
+            "Review queue is clear",
+            "All documents have been processed. Low-confidence or edge-case uploads will appear here.",
+            "clipboard-check",
+        )
+        return
+
+    sel = st.selectbox(
+        f"Review Queue ({len(pending_docs)} pending)",
+        range(len(pending_docs)),
+        key="rv_sel",
+        format_func=lambda i: f"{pending_docs[i]['filename']} — {pending_docs[i]['theme'] or 'Unclassified'}",
+    )
+    d = pending_docs[sel]
+
+    left, right = st.columns([3, 2])
+    with left.container(border=True):
+        md('<div class="card-title">Document Preview</div><div class="card-sub">Inspect original file before approving</div>')
+        preview_document(d, "rev")
+
+    with right:
+        with st.container(border=True):
+            md('<div class="card-title">Classification Diagnostics</div>')
+            md(
+                f'<div style="font-size:13px;line-height:1.9;color:#CBD5E1">'
+                f'Filename: <b style="color:#F8FAFC">{esc(d["filename"])}</b><br>'
+                f'Predicted Theme: <b style="color:#F8FAFC">{esc(d["theme"] or "—")}</b><br>'
+                f'Suggested Department: <b style="color:#38BDF8">{esc(d["suggested"] or "—")}</b>'
+                f'</div>'
+            )
+            st.write("")
+            md(conf_bar(d["confidence"]))
+            if d["reason"]:
+                md(f'<div class="res-note" style="margin-top:10px"><b>Review Trigger:</b> {esc(d["reason"])}</div>')
+
+        with st.container(border=True):
+            md('<div class="card-title">Approve & Route</div>')
+            with st.form(f"approve_form_{d['id']}"):
+                idx = DEPARTMENTS.index(d["suggested"]) if d["suggested"] in DEPARTMENTS else 0
+                target_dept = st.selectbox("Target Department", DEPARTMENTS, index=idx)
+                approve_notes = st.text_input(
+                    "Review Notes (optional)",
+                    placeholder="Add context for the audit log...",
+                )
+                if st.form_submit_button("Approve & Route", type="primary"):
+                    try:
+                        note_val = approve_notes.strip() or "Approved in Human Review"
+                        call(
+                            find("approve_and_move_document"),
+                            d["id"],
+                            department=target_dept,
+                            reviewer=USER,
+                            theme=d["theme"],
+                            notes=note_val,
+                        )
+                        st.session_state["flash"] = ("success", f"Approved and routed '{d['filename']}' to {target_dept}.")
+                        st.rerun()
+                    except Exception as e:  # noqa: BLE001
+                        if type(e).__name__ in ("RerunException", "StopException"):
+                            raise
+                        st.error(f"Could not approve document: {clean_err(e)}")
+
+        with st.container(border=True):
+            md('<div class="card-title">Reject Document</div>')
+            with st.form(f"reject_form_{d['id']}"):
+                reject_reason = st.text_area(
+                    "Rejection Reason",
+                    placeholder="Specify why this document is rejected (recorded in audit log)...",
+                    height=84,
+                )
+                if st.form_submit_button("Reject"):
+                    if not reject_reason.strip():
+                        st.error("Please provide a rejection reason.")
+                    else:
+                        try:
+                            reject_document(d["id"], reject_reason.strip())
+                            st.session_state["flash"] = ("success", f"Rejected '{d['filename']}'.")
+                            st.rerun()
+                        except Exception as e:  # noqa: BLE001
+                            if type(e).__name__ in ("RerunException", "StopException"):
+                                raise
+                            st.error(f"Could not reject document: {clean_err(e)}")
 
 
 def page_departments(docs):
-    header("Departments", "The 24 departments documents can be routed to.", "building")
+    render_header(
+        "Departments",
+        "Directory of all 24 enterprise routing destinations and assigned documents.",
+        "building-2",
+    )
     rmap = routing_map()
     by_dept = {}
-    for t, dp in rmap.items():
-        by_dept.setdefault(canon_dept(dp), []).append(t)
-    cnt = {}
+    for theme_name, dept_name in rmap.items():
+        by_dept.setdefault(canon_dept(dept_name), []).append(theme_name)
+
+    routed_docs = {}
     for d in docs:
         if d["cls"] in ("auto", "approved") and d["department"]:
-            cnt[d["department"]] = cnt.get(d["department"], 0) + 1
-    if not rmap:
-        md('<div class="note">The theme-to-department mapping could not be read from the project modules, so themes are not listed.</div>')
-    cards = []
+            routed_docs.setdefault(d["department"], []).append(d)
+
+    q = st.text_input("Filter departments or themes", placeholder="Search department name or mapped theme...", key="dept_q")
+    visible_depts = []
     for dp in DEPARTMENTS:
         themes = sorted(by_dept.get(dp, []))
-        chips = "".join(f'<span class="chip">{esc(t)}</span>' for t in themes[:6])
-        if len(themes) > 6:
-            chips += f'<span class="chip">+{len(themes) - 6} more</span>'
-        cards.append(f'<div class="dcard"><div class="dh"><span class="dn">{esc(dp)}</span><span class="dc">{cnt.get(dp, 0)}</span></div>'
-                     f'<div class="dl">documents routed</div><div class="chips">{chips or "<span class=chip>No mapped themes</span>"}</div></div>')
-    md('<div class="dgrid">' + "".join(cards) + "</div>")
+        if not q or q.lower() in dp.lower() or any(q.lower() in t.lower() for t in themes):
+            visible_depts.append((dp, themes))
+
+    cols = st.columns(3)
+    for idx, (dp, themes) in enumerate(visible_depts):
+        dept_items = routed_docs.get(dp, [])
+        chips = "".join(f'<span class="dr-chip">{esc(t)}</span>' for t in themes[:5])
+        if len(themes) > 5:
+            chips += f'<span class="dr-chip">+{len(themes) - 5} more</span>'
+        with cols[idx % 3]:
+            md(
+                f'<div class="dept-card">'
+                f'<div class="dept-head">'
+                f'<div class="dept-title-wrap"><div class="dept-ic">{icon("building-2", 16)}</div>'
+                f'<span class="dept-name">{esc(dp)}</span></div>'
+                f'<span class="dept-count">{len(dept_items)}</span>'
+                f'</div>'
+                f'<div class="dept-sub">{len(dept_items)} routed document{"s" if len(dept_items) != 1 else ""}</div>'
+                f'<div class="chip-row">{chips or "<span class=dr-chip>No themes mapped</span>"}</div>'
+                f'</div>'
+            )
+            if st.button(f"View Documents ({len(dept_items)})", key=f"vd_{dp}"):
+                st.session_state["selected_dept"] = dp
+
+    selected_dept = st.session_state.get("selected_dept")
+    if selected_dept:
+        st.write("")
+        with st.container(border=True):
+            h1, h2 = st.columns([5, 1])
+            h1.markdown(f"#### Documents Routed to {selected_dept}")
+            if h2.button("Close", key="close_dept_view"):
+                st.session_state.pop("selected_dept", None)
+                st.rerun()
+            dept_items = routed_docs.get(selected_dept, [])
+            if not dept_items:
+                render_empty(
+                    f"No documents routed to {selected_dept} yet",
+                    "Documents auto-routed or approved for this department will appear here.",
+                    "building-2",
+                )
+            else:
+                render_table(
+                    dept_items,
+                    [
+                        ("Filename", "filename", ""),
+                        ("Theme", "theme", ""),
+                        ("Confidence", "confidence", "conf"),
+                        ("Status", "status", "pill"),
+                        ("Uploaded", "uploaded_at", "date"),
+                    ],
+                )
 
 
 def page_analytics(docs):
-    header("Analytics", "How documents are classified, routed and reviewed.", "chart")
+    render_header(
+        "Analytics",
+        "Business intelligence across classification confidence, routing volume, and department workload.",
+        "chart-no-axes-combined",
+    )
     if not docs:
-        empty("No data to analyze", "Charts appear after you upload documents.", "chart")
+        render_empty("No analytics data available", "Upload documents to generate live charts and metrics.", "chart-no-axes-combined")
         return
-    a, b = st.columns(2)
-    with a.container(border=True):
-        md('<div class="ct">Documents by department</div>')
-        df = counts(docs, "dept_view")
-        show(hbar(df) if not df.empty else donut(["None"], [1]))
-    with b.container(border=True):
-        md('<div class="ct">Documents by theme</div>')
-        df = counts(docs, "theme")
-        show(hbar(df, "#3B82F6") if not df.empty else donut(["None"], [1]))
-    c, d = st.columns(2)
-    n = {k: sum(1 for x in docs if x["cls"] == k) for k in LABELS}
-    with c.container(border=True):
-        md('<div class="ct">Routing status distribution</div>')
-        show(donut([LABELS[k] for k in LABELS if n[k]], [n[k] for k in LABELS if n[k]]))
-    with d.container(border=True):
-        md('<div class="ct">Auto-routing versus human review</div>')
-        human = n["approved"] + n["rejected"]
-        lab = ["Auto-routed", "Human reviewed", "Awaiting review"]
-        val = [n["auto"], human, n["pending"]]
-        fig = go.Figure(go.Pie(labels=lab, values=val, hole=0.62, sort=False, textinfo="percent",
-                               marker=dict(colors=["#2563EB", "#059669", "#D97706"])))
-        show(style(fig, 300))
-    with st.container(border=True):
-        md('<div class="ct">Activity over time</div><div class="cs">Uploads per day by status</div>')
-        df = pd.DataFrame([{"date": pd.Timestamp(x["uploaded_at"]).normalize(), "Status": x["status"]}
-                           for x in docs if not pd.isna(x["uploaded_at"])])
-        if df.empty:
-            empty("No dated activity", "Upload dates are not available yet.", "clock")
+
+    f1, f2 = st.columns([1.6, 4.4])
+    status_filter = f1.selectbox("Filter by Status", ["All"] + list(LABELS.values()), key="an_sts")
+    filtered = [d for d in docs if status_filter == "All" or d["status"] == status_filter]
+    f2.caption(f"Analyzing {len(filtered)} of {len(docs)} documents")
+
+    if not filtered:
+        render_empty("No records for selected filter", "Choose another status filter above.", "chart-no-axes-combined")
+        return
+
+    r1a, r1b = st.columns([3, 2])
+    with r1a.container(border=True):
+        md('<div class="card-title">Processing Trends</div><div class="card-sub">Daily document volume segmented by status</div>')
+        df_time = pd.DataFrame([
+            {"Date": pd.Timestamp(x["uploaded_at"]).normalize(), "Status": x["status"]}
+            for x in filtered if not pd.isna(x["uploaded_at"])
+        ])
+        if df_time.empty:
+            render_empty("No dated records", "Timestamps are missing for filtered items.", "clock")
         else:
-            g = df.groupby(["date", "Status"]).size().reset_index(name="Documents")
-            fig = px.bar(g, x="date", y="Documents", color="Status", color_discrete_map=COLORS)
+            grouped = df_time.groupby(["Date", "Status"]).size().reset_index(name="Documents")
+            fig = px.bar(grouped, x="Date", y="Documents", color="Status", color_discrete_map=COLORS)
             fig.update_xaxes(title=None)
-            show(style(fig, 320))
+            fig.update_yaxes(title=None)
+            show_fig(style_fig(fig, 310))
+
+    with r1b.container(border=True):
+        md('<div class="card-title">Routing Status Breakdown</div><div class="card-sub">Distribution across lifecycle states</div>')
+        n = {k: sum(1 for x in filtered if x["cls"] == k) for k in LABELS}
+        active = [k for k in LABELS if n[k] > 0]
+        show_fig(chart_donut([LABELS[k] for k in active], [n[k] for k in active], 310))
+
+    r2a, r2b = st.columns(2)
+    with r2a.container(border=True):
+        md('<div class="card-title">Department Workload</div><div class="card-sub">Documents per department</div>')
+        df_dept = counts_df(filtered, "dept_view")
+        if df_dept.empty:
+            render_empty("No department data", "No department assignments in current filter.", "building-2")
+        else:
+            show_fig(chart_hbar(df_dept, "#38BDF8", 340))
+
+    with r2b.container(border=True):
+        md('<div class="card-title">Theme Distribution</div><div class="card-sub">Predicted document categories</div>')
+        df_theme = counts_df(filtered, "theme")
+        if df_theme.empty:
+            render_empty("No theme data", "No predicted themes in current filter.", "file-text")
+        else:
+            show_fig(chart_hbar(df_theme.head(15), "#3B82F6", 340))
+
+    r3a, r3b = st.columns(2)
+    with r3a.container(border=True):
+        md('<div class="card-title">Confidence Score Distribution</div><div class="card-sub">Calibrated model probability histogram</div>')
+        confs = [x["confidence"] * 100 for x in filtered if x["confidence"] is not None]
+        if not confs:
+            render_empty("No confidence scores", "Model confidence values are not present.", "gauge")
+        else:
+            fig = go.Figure(
+                go.Histogram(
+                    x=confs,
+                    nbinsx=10,
+                    xbins=dict(start=0, end=100, size=10),
+                    marker_color="#38BDF8",
+                    marker_line=dict(color="#171F2A", width=1.2),
+                    hovertemplate="Confidence %{x}%: %{y} docs<extra></extra>",
+                )
+            )
+            fig.update_xaxes(title="Confidence (%)", range=[0, 100])
+            fig.update_yaxes(title="Documents")
+            show_fig(style_fig(fig, 300))
+
+    with r3b.container(border=True):
+        md('<div class="card-title">Auto-Routing vs. Human Review</div><div class="card-sub">Automation efficiency split</div>')
+        auto_n = sum(1 for x in filtered if x["cls"] == "auto")
+        reviewed_n = sum(1 for x in filtered if x["cls"] in ("approved", "rejected"))
+        awaiting_n = sum(1 for x in filtered if x["cls"] == "pending")
+        labels_split = ["Auto-Routed", "Human Reviewed", "Awaiting Review"]
+        vals_split = [auto_n, reviewed_n, awaiting_n]
+        palette_split = ["#10B981", "#38BDF8", "#F59E0B"]
+        pairs = [(lbl, val, col) for lbl, val, col in zip(labels_split, vals_split, palette_split) if val > 0]
+        if not pairs:
+            render_empty("No routing split data", "No routed or reviewed items in selection.", "clipboard-check")
+        else:
+            show_fig(
+                chart_donut(
+                    [p[0] for p in pairs],
+                    [p[1] for p in pairs],
+                    300,
+                    palette=[p[2] for p in pairs],
+                )
+            )
 
 
 def page_audit(docs):
-    header("Audit log", "Every routing decision, in order.", "shield")
+    render_header(
+        "Audit Log",
+        "Immutable chronological trail of uploads, routing decisions, approvals, and rejections.",
+        "scroll-text",
+    )
     try:
         rows = get_audit(docs)
     except Exception as e:  # noqa: BLE001
-        st.error(f"Could not read the audit log: {clean_err(e)}")
+        st.error(f"Could not read audit logs: {clean_err(e)}")
         return
+
     if not rows:
-        empty("No audit entries", "Approvals, rejections and routing events will be recorded here.", "shield")
+        render_empty("No audit log entries", "System and human review actions will appear here automatically.", "scroll-text")
         return
-    q = st.text_input("Search", placeholder="Search by action, document or user", key="a_q")
-    if q:
-        rows = [r for r in rows if q.lower() in " ".join(str(v) for v in r.values()).lower()]
-    st.caption(f"{len(rows)} entries")
-    table(rows[:500], [("Action", "action", ""), ("Document", "document", ""), ("Previous value", "old", ""),
-                       ("New value", "new", ""), ("User", "user", ""), ("Timestamp", "ts", "date"), ("Notes", "notes", "")])
+
+    c1, c2 = st.columns([3, 1.5])
+    q = c1.text_input("Search audit trail", placeholder="Search by document, action, user, or notes...", key="aud_q")
+    actions = ["All"] + sorted({str(r["action"]) for r in rows if r.get("action")})
+    act_filter = c2.selectbox("Action Type", actions, key="aud_act")
+
+    filtered = [
+        r for r in rows
+        if (act_filter == "All" or str(r.get("action")) == act_filter)
+        and (not q or q.lower() in " ".join(str(v) for v in r.values()).lower())
+    ]
+    st.caption(f"Showing {len(filtered)} of {len(rows)} audit events")
+
+    if not filtered:
+        render_empty("No matching audit records", "Try clearing your search or action filter.", "scroll-text")
+        return
+
+    render_table(
+        filtered[:500],
+        [
+            ("Document", "document", ""),
+            ("Action", "action", "mono"),
+            ("Previous → New", "transition", "mono"),
+            ("Performed By", "user", ""),
+            ("Timestamp", "ts", "date"),
+            ("Notes", "notes", ""),
+        ],
+    )
 
 
-PAGE_FUNCS = {"Overview": page_overview, "Upload Documents": page_upload, "Document History": page_history,
-              "Human Review": page_review, "Departments": page_departments, "Analytics": page_analytics,
-              "Audit Log": page_audit}
+PAGE_FUNCS = {
+    "Overview": page_overview,
+    "Upload Documents": page_upload,
+    "Document History": page_history,
+    "Human Review": page_review,
+    "Departments": page_departments,
+    "Analytics": page_analytics,
+    "Audit Log": page_audit,
+}
 
 
+# --------------------------------------------------------------------------- #
+# Application Entrypoint
+# --------------------------------------------------------------------------- #
 def main():
     md(f"<style>{CSS}</style>")
-    md(dark_css)
+
     missing = [m for m in ("database", "document_manager", "inference", "text_extractor") if m not in MODS]
     if missing:
-        st.error("These project modules could not be imported: " + "; ".join(BOOT_ERRORS))
-        st.info("Place app.py in the project root next to database.py, document_manager.py, inference.py and text_extractor.py.")
+        st.error("Required project modules could not be imported: " + "; ".join(BOOT_ERRORS))
+        st.info(
+            "Place app.py in your project root directory next to database.py, "
+            "document_manager.py, inference.py, and text_extractor.py."
+        )
         st.stop()
+
     docs, err = load_docs()
     pending = sum(1 for d in docs if d["cls"] == "pending")
+    current_page = st.session_state.setdefault("nav", "Overview")
+    if current_page not in PAGE_FUNCS:
+        current_page = "Overview"
+        st.session_state["nav"] = current_page
+
     with st.sidebar:
-        md(f'<div class="brand"><div class="logo">{icon("route", 18).replace("currentColor", "#fff")}</div>'
-           '<div><b>DocRouter</b><small>Document routing</small></div></div>')
-        page = st.radio("Navigation", PAGES, key="nav", label_visibility="collapsed",
-                        format_func=lambda p: f"{p} ({pending})" if p == "Human Review" and pending else p)
+        md(
+            f'<div class="sb-brand">'
+            f'<div class="sb-logo">{icon("file-text", 19)}</div>'
+            f'<div><div class="sb-brand-title">DocRouter</div>'
+            f'<div class="sb-brand-sub">AI Document Classification &amp; Routing</div></div>'
+            f'</div>'
+        )
+
+        md('<div class="sb-section">Workspace</div>')
+        for p in WORKSPACE_PAGES:
+            label = f"{p} ({pending})" if p == "Human Review" and pending else p
+            if st.button(
+                label,
+                key=f"nav_{p}",
+                type="primary" if current_page == p else "secondary",
+                use_container_width=True,
+            ):
+                navigate_to(p)
+                st.rerun()
+
+        md('<div class="sb-section">Management</div>')
+        for p in MANAGEMENT_PAGES:
+            if st.button(
+                p,
+                key=f"nav_{p}",
+                type="primary" if current_page == p else "secondary",
+                use_container_width=True,
+            ):
+                navigate_to(p)
+                st.rerun()
+
         th = find_threshold()
-        md(f'<div class="side-foot"><b>{len(docs)}</b> documents<br><b>{pending}</b> awaiting review'
-           + (f'<br>Auto-route threshold <b>{th * 100 if th <= 1 else th:.0f}%</b>' if th else "")
-           + "<br>Local demo, single user</div>")
+        th_display = f"{th * 100 if th <= 1 else th:.0f}%" if th else "—"
+        dot_cls = "sb-dot warn" if err else "sb-dot"
+        sys_label = "Degraded" if err else "Operational"
+        md(
+            f'<div class="sb-status-card">'
+            f'<div class="sb-status-row"><span><span class="{dot_cls}"></span>System</span><b>{sys_label}</b></div>'
+            f'<div class="sb-status-row"><span>Documents</span><b>{len(docs)}</b></div>'
+            f'<div class="sb-status-row"><span>Pending Review</span><b>{pending}</b></div>'
+            f'<div class="sb-status-row"><span>Threshold</span><b>{th_display}</b></div>'
+            f'</div>'
+            f'<div class="sb-footer"><span>SQLite · Local</span><span>{APP_VERSION}</span></div>'
+        )
+
     if err:
         st.error(err)
-    PAGE_FUNCS[page](docs)
+    PAGE_FUNCS[current_page](docs)
 
 
-main()
+if __name__ == "__main__":
+    main()
